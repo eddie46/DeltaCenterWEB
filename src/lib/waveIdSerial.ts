@@ -1,12 +1,11 @@
 export type WaveMenuId =
   | 'beranda'
+  | 'split'
   | 'usb'
   | 'psu-mbr'
   | 'multimeter'
-  | 'osc'
+  | 'signal-bus'
   | 'solder'
-  | 'rffe'
-  | 'uart'
   | 'speaker'
   | 'setting';
 

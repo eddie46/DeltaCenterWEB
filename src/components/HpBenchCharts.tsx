@@ -53,11 +53,13 @@ export function PowerCurveCanvas({
   maxCurrentScale = 3.0,
   maxVoltScale = 6.0,
   emptyHint = 'Hubungkan USB WaveID untuk merekam kurva arus & tegangan real-time.',
+  compact = false,
 }: {
   history: PowerSamplePoint[];
   maxCurrentScale?: number;
   maxVoltScale?: number;
   emptyHint?: string;
+  compact?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -197,7 +199,7 @@ export function PowerCurveCanvas({
 
   return (
     <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-[#07090E]">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 bg-[#0B0E17] px-3.5 py-2 font-mono text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 bg-[#0B0E17] px-3 py-1.5 font-mono text-[11px]">
         <div className="flex items-center gap-4">
           <span className="text-amber-400">━ Arus (A)</span>
           <span className="text-cyan-400">━ Tegangan (V)</span>
@@ -211,7 +213,7 @@ export function PowerCurveCanvas({
       <canvas
         ref={canvasRef}
         width={880}
-        height={220}
+        height={compact ? 155 : 220}
         onMouseMove={(e) => {
           if (history.length < 2) return;
           const rect = e.currentTarget.getBoundingClientRect();
@@ -220,7 +222,9 @@ export function PowerCurveCanvas({
           setHoverIdx(Math.min(history.length - 1, Math.max(0, idx)));
         }}
         onMouseLeave={() => setHoverIdx(null)}
-        className="block h-[200px] w-full cursor-crosshair sm:h-[220px]"
+        className={`block w-full cursor-crosshair ${
+          compact ? 'h-[132px] sm:h-[146px]' : 'h-[190px] sm:h-[210px]'
+        }`}
       />
     </div>
   );
@@ -286,9 +290,11 @@ export function DmmBargraph({
 export function SolderThermalCanvas({
   history,
   targetTemp,
+  compact = false,
 }: {
   history: SolderSamplePoint[];
   targetTemp: number;
+  compact?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -370,14 +376,19 @@ export function SolderThermalCanvas({
 
   return (
     <div className="overflow-hidden rounded-xl border border-zinc-800 bg-[#07090E]">
-      <div className="flex items-center justify-between border-b border-zinc-800/80 bg-[#0B0E17] px-3.5 py-2 font-mono text-[11px]">
+      <div className="flex items-center justify-between border-b border-zinc-800/80 bg-[#0B0E17] px-3 py-1.5 font-mono text-[11px]">
         <div className="flex items-center gap-4">
           <span className="text-orange-400">━ Suhu Tip (°C)</span>
           <span className="text-blue-400">┄ Target ({targetTemp}°C)</span>
         </div>
         <span className="text-zinc-400">PID Thermal Monitor</span>
       </div>
-      <canvas ref={canvasRef} width={800} height={190} className="block h-[175px] w-full" />
+      <canvas
+        ref={canvasRef}
+        width={800}
+        height={compact ? 145 : 190}
+        className={`block w-full ${compact ? 'h-[132px]' : 'h-[175px]'}`}
+      />
     </div>
   );
 }
@@ -389,10 +400,12 @@ export function DsoScopeCanvas({
   samples,
   sampleUs,
   triggerV,
+  compact = false,
 }: {
   samples: number[];
   sampleUs: number;
   triggerV: number;
+  compact?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -512,7 +525,7 @@ export function DsoScopeCanvas({
 
   return (
     <div className="overflow-hidden rounded-xl border border-zinc-800 bg-[#07090E]">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 bg-[#0B0E17] px-3.5 py-2 font-mono text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 bg-[#0B0E17] px-3 py-1.5 font-mono text-[11px]">
         <div className="flex items-center gap-4">
           <span className="text-cyan-400">CH3 · INA3221</span>
           <span className="text-amber-400">TRIG {triggerV.toFixed(1)}V</span>
@@ -527,7 +540,7 @@ export function DsoScopeCanvas({
       <canvas
         ref={canvasRef}
         width={920}
-        height={290}
+        height={compact ? 225 : 290}
         onMouseMove={(e) => {
           if (samples.length < 2) return;
           const rect = e.currentTarget.getBoundingClientRect();
@@ -536,7 +549,9 @@ export function DsoScopeCanvas({
           setHoverIdx(Math.min(samples.length - 1, Math.max(0, idx)));
         }}
         onMouseLeave={() => setHoverIdx(null)}
-        className="block h-[240px] w-full cursor-crosshair sm:h-[290px]"
+        className={`block w-full cursor-crosshair ${
+          compact ? 'h-[200px] sm:h-[225px]' : 'h-[240px] sm:h-[290px]'
+        }`}
       />
     </div>
   );

@@ -114,9 +114,13 @@ export function DeltaWorkspaceView({
       initial={prefersReduced ? false : { opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className="py-5 sm:py-7"
+      className={activeTool === 'analisa-hp' ? 'py-2.5 sm:py-3' : 'py-5 sm:py-7'}
     >
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div
+        className={`mx-auto px-4 sm:px-6 ${
+          activeTool === 'analisa-hp' ? 'max-w-[1440px] lg:px-6' : 'max-w-7xl lg:px-8'
+        }`}
+      >
         {/* Single compact back link only for Flash ESP32 (POS & Analisa HP provide integrated single-row navigation) */}
         {activeTool === 'flash-esp32' && (
           <div className="no-print mb-5">
