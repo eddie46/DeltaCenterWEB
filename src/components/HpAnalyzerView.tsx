@@ -366,6 +366,19 @@ export function HpAnalyzerView({ onBackHome }: HpAnalyzerViewProps) {
         onClearOsc={() =>
           setState((prev) => ({ ...prev, osc: { ...prev.osc, samples: [], lastVolt: 0 } }))
         }
+        onResetPowerCurve={(channel) =>
+          setState((prev) =>
+            channel === 'usb'
+              ? { ...prev, usb: { ...prev.usb, history: [], peakCurr: 0 } }
+              : { ...prev, psu: { ...prev.psu, history: [], peakCurr: 0 } }
+          )
+        }
+        onResetProbeMinMax={() =>
+          setState((prev) => ({
+            ...prev,
+            probe: { ...prev.probe, minVal: null, maxVal: null, history: [] },
+          }))
+        }
         onMarkRffeScanning={() =>
           setState((prev) => ({ ...prev, rffe: { ...prev.rffe, scanning: true } }))
         }

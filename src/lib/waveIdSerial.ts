@@ -20,6 +20,19 @@ export interface RffeNodeResult {
   raw: string;
 }
 
+export interface PowerSamplePoint {
+  t: number;
+  v: number;
+  a: number;
+}
+
+export interface SolderSamplePoint {
+  t: number;
+  temp: number;
+  target: number;
+  pwm: number;
+}
+
 export interface WaveTelemetryState {
   connected: boolean;
   portLabel: string;
@@ -32,15 +45,18 @@ export interface WaveTelemetryState {
   usb: {
     volt: number;
     curr: number;
+    peakCurr: number;
     dp: number;
     dm: number;
     charge: string;
     mah: number;
     mwh: number;
+    history: PowerSamplePoint[];
   };
   psu: {
     volt: number;
     curr: number;
+    peakCurr: number;
     setVolt: number;
     psuOutput: boolean;
     mbrOutput: boolean;
@@ -51,6 +67,7 @@ export interface WaveTelemetryState {
     pwmDur: number;
     dacOk: boolean;
     policy: 'ALWAYS_ON' | 'WITH_SWITCH';
+    history: PowerSamplePoint[];
   };
   probe: {
     activeMode: 'VOLT' | 'DIODE' | 'OHM' | 'TEMP';
@@ -67,6 +84,9 @@ export interface WaveTelemetryState {
     tempC: number;
     tempDisplay: string;
     tempValid: boolean;
+    history: number[];
+    minVal: number | null;
+    maxVal: number | null;
   };
   osc: {
     running: boolean;
@@ -91,6 +111,7 @@ export interface WaveTelemetryState {
     boost: boolean;
     policyName: 'PAGE_ONLY' | 'AUTO_RUN';
     profileName: 'LOW' | 'MID' | 'HIGH';
+    history: SolderSamplePoint[];
   };
   rffe: {
     scanning: boolean;
@@ -132,10 +153,21 @@ export function createInitialWaveState(): WaveTelemetryState {
     portLabel: 'Belum terhubung',
     fwVersion: '-',
     sensors: { ina3221: null, ads1115: null, pcf8574: null },
-    usb: { volt: 0, curr: 0, dp: 0, dm: 0, charge: 'SDP', mah: 0, mwh: 0 },
+    usb: {
+      volt: 0,
+      curr: 0,
+      peakCurr: 0,
+      dp: 0,
+      dm: 0,
+      charge: 'SDP',
+      mah: 0,
+      mwh: 0,
+      history: [],
+    },
     psu: {
       volt: 0,
       curr: 0,
+      peakCurr: 0,
       setVolt: 4.2,
       psuOutput: false,
       mbrOutput: false,
@@ -146,6 +178,7 @@ export function createInitialWaveState(): WaveTelemetryState {
       pwmDur: 2000,
       dacOk: true,
       policy: 'ALWAYS_ON',
+      history: [],
     },
     probe: {
       activeMode: 'VOLT',
@@ -162,6 +195,9 @@ export function createInitialWaveState(): WaveTelemetryState {
       tempC: 0,
       tempDisplay: 'OPEN',
       tempValid: false,
+      history: [],
+      minVal: null,
+      maxVal: null,
     },
     osc: {
       running: false,
@@ -186,6 +222,7 @@ export function createInitialWaveState(): WaveTelemetryState {
       boost: false,
       policyName: 'PAGE_ONLY',
       profileName: 'LOW',
+      history: [],
     },
     rffe: {
       scanning: false,
@@ -298,28 +335,37 @@ export function applyIncomingSerialLine(
 
   // USB telemetry
   if (data.mode === 'USB') {
+    const volt = Number(data.volt) || 0;
+    const curr = Number(data.curr) || 0;
+    const nextHist = [...prev.usb.history.slice(-119), { t: Date.now(), v: volt, a: curr }];
     return {
       ...prev,
       usb: {
-        volt: Number(data.volt) || 0,
-        curr: Number(data.curr) || 0,
+        volt,
+        curr,
+        peakCurr: Math.max(prev.usb.peakCurr, curr),
         dp: Number(data.dp) || 0,
         dm: Number(data.dm) || 0,
         charge: String(data.charge || 'SDP'),
         mah: Number(data.mah) || 0,
         mwh: Number(data.mwh) || 0,
+        history: nextHist,
       },
     };
   }
 
   // PSU / MBR telemetry
   if (data.mode === 'PSU') {
+    const volt = Number(data.volt) || 0;
+    const curr = Number(data.curr) || 0;
+    const nextHist = [...prev.psu.history.slice(-119), { t: Date.now(), v: volt, a: curr }];
     return {
       ...prev,
       psu: {
         ...prev.psu,
-        volt: Number(data.volt) || 0,
-        curr: Number(data.curr) || 0,
+        volt,
+        curr,
+        peakCurr: Math.max(prev.psu.peakCurr, curr),
         setVolt:
           data.set_v !== undefined ? Number(data.set_v) : prev.psu.setVolt,
         psuOutput:
@@ -343,6 +389,7 @@ export function applyIncomingSerialLine(
         pwmDur:
           data.pwm_dur !== undefined ? Number(data.pwm_dur) : prev.psu.pwmDur,
         dacOk: typeof data.dac_ok === 'boolean' ? data.dac_ok : prev.psu.dacOk,
+        history: nextHist,
       },
     };
   }
@@ -402,64 +449,130 @@ export function applyIncomingSerialLine(
   if (typeof data.probe === 'string') {
     const p = data.probe;
     if (p === 'VOLT') {
+      const val = Number(data.volt) || 0;
+      const modeChanged = prev.probe.activeMode !== 'VOLT';
+      const minVal = modeChanged || prev.probe.minVal === null ? val : Math.min(prev.probe.minVal, val);
+      const maxVal = modeChanged || prev.probe.maxVal === null ? val : Math.max(prev.probe.maxVal, val);
       return {
         ...prev,
         probe: {
           ...prev.probe,
           activeMode: 'VOLT',
-          volt: Number(data.volt) || 0,
+          volt: val,
           voltDisplay: String(data.display || '0.00 V'),
           voltStable: Boolean(data.stable),
+          history: modeChanged ? [val] : [...prev.probe.history.slice(-79), val],
+          minVal,
+          maxVal,
         },
       };
     }
     if (p === 'DIODE' || p === 'SHORT' || p === 'OPEN') {
       const isOhmPayload = data.resistance !== undefined;
       if (isOhmPayload) {
+        const res = Number(data.resistance) || 0;
+        const modeChanged = prev.probe.activeMode !== 'OHM';
         return {
           ...prev,
           probe: {
             ...prev.probe,
             activeMode: 'OHM',
-            ohmValue: Number(data.resistance) || 0,
+            ohmValue: res,
             ohmDisplay: String(data.display || '0 mΩ'),
             ohmOpen: Boolean(data.open),
+            history: modeChanged ? [res] : [...prev.probe.history.slice(-79), res],
+            minVal: modeChanged || prev.probe.minVal === null ? res : Math.min(prev.probe.minVal, res),
+            maxVal: modeChanged || prev.probe.maxVal === null ? res : Math.max(prev.probe.maxVal, res),
           },
         };
       }
+      const vdrop = Number(data.vdrop) || 0;
+      const modeChanged = prev.probe.activeMode !== 'DIODE';
+      const validReading = p !== 'OPEN';
       return {
         ...prev,
         probe: {
           ...prev.probe,
           activeMode: 'DIODE',
           diodeState: p as 'DIODE' | 'SHORT' | 'OPEN',
-          diodeVdrop: Number(data.vdrop) || 0,
+          diodeVdrop: vdrop,
           diodeDisplay: String(data.display || (p === 'SHORT' ? '0mV' : 'OL')),
           diodeOhm: data.ohm !== undefined ? Number(data.ohm) : null,
+          history: modeChanged ? [vdrop] : [...prev.probe.history.slice(-79), vdrop],
+          minVal: !validReading
+            ? modeChanged
+              ? null
+              : prev.probe.minVal
+            : modeChanged || prev.probe.minVal === null
+              ? vdrop
+              : Math.min(prev.probe.minVal, vdrop),
+          maxVal: !validReading
+            ? modeChanged
+              ? null
+              : prev.probe.maxVal
+            : modeChanged || prev.probe.maxVal === null
+              ? vdrop
+              : Math.max(prev.probe.maxVal, vdrop),
         },
       };
     }
     if (p === 'OHM') {
+      const res = Number(data.resistance) || 0;
+      const open = Boolean(data.open);
+      const modeChanged = prev.probe.activeMode !== 'OHM';
       return {
         ...prev,
         probe: {
           ...prev.probe,
           activeMode: 'OHM',
-          ohmValue: Number(data.resistance) || 0,
+          ohmValue: res,
           ohmDisplay: String(data.display || 'OL'),
-          ohmOpen: Boolean(data.open),
+          ohmOpen: open,
+          history: modeChanged ? [res] : [...prev.probe.history.slice(-79), res],
+          minVal: open
+            ? modeChanged
+              ? null
+              : prev.probe.minVal
+            : modeChanged || prev.probe.minVal === null
+              ? res
+              : Math.min(prev.probe.minVal, res),
+          maxVal: open
+            ? modeChanged
+              ? null
+              : prev.probe.maxVal
+            : modeChanged || prev.probe.maxVal === null
+              ? res
+              : Math.max(prev.probe.maxVal, res),
         },
       };
     }
     if (p === 'TEMP') {
+      const tc = Number(data.temp_c) || 0;
+      const valid = Boolean(data.valid);
+      const modeChanged = prev.probe.activeMode !== 'TEMP';
       return {
         ...prev,
         probe: {
           ...prev.probe,
           activeMode: 'TEMP',
-          tempC: Number(data.temp_c) || 0,
+          tempC: tc,
           tempDisplay: String(data.display || 'OPEN'),
-          tempValid: Boolean(data.valid),
+          tempValid: valid,
+          history: modeChanged ? [tc] : [...prev.probe.history.slice(-79), tc],
+          minVal: !valid
+            ? modeChanged
+              ? null
+              : prev.probe.minVal
+            : modeChanged || prev.probe.minVal === null
+              ? tc
+              : Math.min(prev.probe.minVal, tc),
+          maxVal: !valid
+            ? modeChanged
+              ? null
+              : prev.probe.maxVal
+            : modeChanged || prev.probe.maxVal === null
+              ? tc
+              : Math.max(prev.probe.maxVal, tc),
         },
       };
     }
@@ -467,6 +580,13 @@ export function applyIncomingSerialLine(
 
   // Solder C210 status
   if (data.solder === 'status') {
+    const tempC = Number(data.temp_c) || 0;
+    const setTempC = Number(data.set_temp_c) || prev.solder.setTempC;
+    const powerPct = Number(data.power_pct) || 0;
+    const nextHist = [
+      ...prev.solder.history.slice(-119),
+      { t: Date.now(), temp: tempC, target: setTempC, pwm: powerPct },
+    ];
     return {
       ...prev,
       solder: {
@@ -474,13 +594,13 @@ export function applyIncomingSerialLine(
         enabled:
           typeof data.enabled === 'boolean' ? data.enabled : prev.solder.enabled,
         state: String(data.state || prev.solder.state),
-        tempC: Number(data.temp_c) || 0,
-        setTempC: Number(data.set_temp_c) || prev.solder.setTempC,
+        tempC,
+        setTempC,
         sleepTempC: Number(data.standby_temp_c) || prev.solder.sleepTempC,
         standbySec: Number(data.standby_sec) || prev.solder.standbySec,
         offMin: Number(data.off_min) || prev.solder.offMin,
         vinV: Number(data.vin_v) || 0,
-        powerPct: Number(data.power_pct) || 0,
+        powerPct,
         tipName: String(data.tip_name || prev.solder.tipName),
         tipPresent:
           typeof data.tip_present === 'boolean'
@@ -493,6 +613,7 @@ export function applyIncomingSerialLine(
         boost: Boolean(data.boost),
         policyName:
           data.policy_name === 'AUTO_RUN' ? 'AUTO_RUN' : 'PAGE_ONLY',
+        history: nextHist,
       },
     };
   }
