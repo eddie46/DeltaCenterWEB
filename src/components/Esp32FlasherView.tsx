@@ -16,6 +16,7 @@ import {
   Eraser,
   FileCode2,
   FolderOpen,
+  FolderSearch,
   Play,
   Plug,
   PlugZap,
@@ -245,6 +246,80 @@ function formatTimestamp(): string {
   ].join(':');
 }
 
+interface ScannedFileItem {
+  file: File;
+  relPath: string;
+}
+
+interface WebkitFileSystemEntryLike {
+  isFile: boolean;
+  isDirectory: boolean;
+  name: string;
+  fullPath: string;
+  file?: (success: (file: File) => void, error?: (err: unknown) => void) => void;
+  createReader?: () => {
+    readEntries: (
+      success: (entries: WebkitFileSystemEntryLike[]) => void,
+      error?: (err: unknown) => void
+    ) => void;
+  };
+}
+
+async function readEntryRecursively(
+  entry: WebkitFileSystemEntryLike,
+  prefix = ''
+): Promise<ScannedFileItem[]> {
+  if (entry.isFile && entry.file) {
+    return new Promise((resolve) => {
+      entry.file?.(
+        (file) => resolve([{ file, relPath: prefix ? `${prefix}/${file.name}` : file.name }]),
+        () => resolve([])
+      );
+    });
+  }
+  if (entry.isDirectory && entry.createReader) {
+    const reader = entry.createReader();
+    const collected: WebkitFileSystemEntryLike[] = [];
+    const readBatch = (): Promise<void> =>
+      new Promise((resolve) => {
+        reader.readEntries(
+          async (entries) => {
+            if (!entries.length) {
+              resolve();
+              return;
+            }
+            collected.push(...entries);
+            await readBatch();
+            resolve();
+          },
+          () => resolve()
+        );
+      });
+    await readBatch();
+    const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const nested = await Promise.all(
+      collected.map((child) => readEntryRecursively(child, nextPrefix))
+    );
+    return nested.flat();
+  }
+  return [];
+}
+
+function isIgnoredBuildPath(relPath: string): boolean {
+  const normalized = relPath.replace(/\\/g, '/').toLowerCase();
+  return (
+    normalized.includes('/cmakefiles/') ||
+    normalized.includes('/node_modules/') ||
+    normalized.includes('/.git/') ||
+    normalized.includes('/kconfig/') ||
+    normalized.includes('/esp-idf/')
+  );
+}
+
+function pathDepth(relPath: string): number {
+  return relPath.replace(/\\/g, '/').split('/').filter(Boolean).length;
+}
+
 export function Esp32FlasherView({ onBackHome }: Esp32FlasherViewProps) {
   const webSerialSupported =
     typeof navigator !== 'undefined' &&
@@ -253,7 +328,7 @@ export function Esp32FlasherView({ onBackHome }: Esp32FlasherViewProps) {
 
   // Target & serial settings
   const [chipPreset, setChipPreset] = useState<ChipPresetId>('auto');
-  const [baudRate, setBaudRate] = useState<number>(460800);
+  const [baudRate, setBaudRate] = useState<number>(115200);
   const [layoutPreset, setLayoutPreset] = useState<LayoutPreset>('standard');
   const [slots, setSlots] = useState<FlashSlot[]>(() => createStandardSlots('0x1000'));
   const [dragActive, setDragActive] = useState(false);
@@ -319,8 +394,17 @@ export function Esp32FlasherView({ onBackHome }: Esp32FlasherViewProps) {
   const serialPortRef = useRef<WebSerialPort | null>(null);
   const transportRef = useRef<Transport | null>(null);
   const loaderRef = useRef<ESPLoader | null>(null);
-  const consoleEndRef = useRef<HTMLDivElement | null>(null);
-  const monitorEndRef = useRef<HTMLDivElement | null>(null);
+  const consoleBoxRef = useRef<HTMLDivElement | null>(null);
+  const monitorBoxRef = useRef<HTMLDivElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Enable native folder picker (webkitdirectory) safely without TS attribute errors
+  useEffect(() => {
+    const el = folderInputRef.current;
+    if (!el) return;
+    el.setAttribute('webkitdirectory', '');
+    el.setAttribute('directory', '');
+  }, []);
 
   // Separate UART monitor refs
   const monitorPortRef = useRef<WebSerialPort | null>(null);
@@ -335,24 +419,49 @@ export function Esp32FlasherView({ onBackHome }: Esp32FlasherViewProps) {
       const next = [...prev];
       for (const part of parts) {
         if (part.length === 0) continue;
-        next.push(part);
+        // Update repeated esptool "Writing at 0x..." progress lines in place to keep log compact
+        if (
+          part.startsWith('Writing at 0x') &&
+          next.length > 0 &&
+          next[next.length - 1].startsWith('Writing at 0x')
+        ) {
+          next[next.length - 1] = part;
+        } else {
+          next.push(part);
+        }
       }
-      return next.slice(-400);
+      return next.slice(-250);
     });
   }, []);
 
   const appendConsoleInline = useCallback((chunk: string) => {
     setConsoleLines((prev) => {
-      const normalized = chunk.replace(/\r/g, '');
-      if (!normalized) return prev;
-      const pieces = normalized.split('\n');
+      if (!chunk) return prev;
       const next = [...prev];
       if (next.length === 0) next.push('');
-      next[next.length - 1] += pieces[0];
-      for (let i = 1; i < pieces.length; i += 1) {
-        next.push(pieces[i]);
+
+      // Respect carriage-return (\r) overwrite semantics used by esptool progress output
+      const segments = chunk.split('\n');
+      for (let i = 0; i < segments.length; i += 1) {
+        const seg = segments[i];
+        if (i > 0) next.push('');
+        if (!seg) continue;
+        if (seg.includes('\r')) {
+          const parts = seg.split('\r');
+          const latest = parts[parts.length - 1];
+          if (latest) {
+            next[next.length - 1] = latest;
+          }
+        } else if (
+          seg.startsWith('Writing at 0x') &&
+          next[next.length - 1].startsWith('Writing at 0x')
+        ) {
+          next[next.length - 1] = seg;
+        } else {
+          next[next.length - 1] += seg;
+        }
       }
-      return next.slice(-400);
+      return next.slice(-250);
     });
   }, []);
 
@@ -366,22 +475,22 @@ export function Esp32FlasherView({ onBackHome }: Esp32FlasherViewProps) {
           const prefix = monitorTimestamps ? `[${formatTimestamp()}] ` : '';
           next.push(`${prefix}${raw}`);
         }
-        return next.slice(-600);
+        return next.slice(-400);
       });
     },
     [monitorTimestamps]
   );
 
-  // Auto-scroll console & monitor
+  // Auto-scroll strictly inside console & monitor containers (never jumps outer page)
   useEffect(() => {
-    if (activeTab === 'console') {
-      consoleEndRef.current?.scrollIntoView({ block: 'end' });
+    if (activeTab === 'console' && consoleBoxRef.current) {
+      consoleBoxRef.current.scrollTop = consoleBoxRef.current.scrollHeight;
     }
   }, [consoleLines, activeTab]);
 
   useEffect(() => {
-    if (activeTab === 'monitor' && monitorAutoScroll) {
-      monitorEndRef.current?.scrollIntoView({ block: 'end' });
+    if (activeTab === 'monitor' && monitorAutoScroll && monitorBoxRef.current) {
+      monitorBoxRef.current.scrollTop = monitorBoxRef.current.scrollHeight;
     }
   }, [monitorLines, activeTab, monitorAutoScroll]);
 
@@ -462,69 +571,365 @@ export function Esp32FlasherView({ onBackHome }: Esp32FlasherViewProps) {
     await loadFileIntoSlot(slotId, file);
   };
 
-  // Smart Drag & Drop of one or multiple .bin files
-  const handleDropFiles = async (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setDragActive(false);
-    const files = Array.from(e.dataTransfer.files).filter((f) =>
-      f.name.toLowerCase().endsWith('.bin')
-    );
-    if (files.length === 0) return;
+  // Smart Auto-Filter for Folder Selection (ESP-IDF flasher_args.json, PlatformIO, Arduino, Merged)
+  const autoFilterAndLoadFiles = useCallback(
+    async (rawItems: ScannedFileItem[], sourceLabel: string) => {
+      if (rawItems.length === 0) return;
 
-    if (files.length === 1 && /merged|full|factory|all/i.test(files[0].name)) {
-      const bytes = new Uint8Array(await files[0].arrayBuffer());
-      const [sha, md5] = await Promise.all([sha256Short(bytes), Promise.resolve(md5Hex(bytes))]);
-      setLayoutPreset('merged');
-      setSlots([
-        {
-          id: 'merged',
-          label: 'Merged Firmware',
-          offset: '0x0',
-          enabled: true,
-          fileName: files[0].name,
-          fileSize: bytes.byteLength,
-          sha256: sha,
-          md5,
-          data: bytes,
-        },
-      ]);
-      appendConsole(`File merged dimuat ke 0x0: ${files[0].name} (${formatBytes(bytes.byteLength)})`);
-      return;
-    }
+      const cleanItems = rawItems.filter((item) => !isIgnoredBuildPath(item.relPath));
+      const binItems = cleanItems
+        .filter((item) => item.file.name.toLowerCase().endsWith('.bin') && item.file.size > 0)
+        .sort((a, b) => pathDepth(a.relPath) - pathDepth(b.relPath));
 
-    for (const file of files) {
-      const lower = file.name.toLowerCase();
-      if (layoutPreset === 'merged') {
-        await loadFileIntoSlot('merged', file);
-      } else if (lower.includes('bootloader')) {
-        await loadFileIntoSlot('bootloader', file);
-      } else if (lower.includes('partition')) {
-        await loadFileIntoSlot('partitions', file);
-      } else if (lower.includes('boot_app0') || lower.includes('ota_data')) {
-        await loadFileIntoSlot('boot_app0', file);
-      } else if (lower.includes('spiffs') || lower.includes('littlefs') || lower.includes('fatfs')) {
-        const bytes = new Uint8Array(await file.arrayBuffer());
+      const ignoredCount = Math.max(0, rawItems.length - binItems.length);
+
+      if (binItems.length === 0) {
+        setStatusBanner({
+          tone: 'error',
+          text: `${sourceLabel}: tidak ditemukan file .bin (${rawItems.length} file lain diabaikan).`,
+        });
+        appendConsole(
+          `[FILTER] ${sourceLabel}: 0 file .bin ditemukan dari ${rawItems.length} file.`
+        );
+        return;
+      }
+
+      // 1. Check for official ESP-IDF build/flasher_args.json for 100% exact offsets & SPI config
+      const flasherArgsItem = cleanItems.find(
+        (item) => item.file.name.toLowerCase() === 'flasher_args.json'
+      );
+
+      if (flasherArgsItem) {
+        try {
+          const parsed = JSON.parse(await flasherArgsItem.file.text()) as {
+            flash_files?: Record<string, string>;
+            flash_settings?: {
+              flash_mode?: string;
+              flash_freq?: string;
+              flash_size?: string;
+            };
+            extra_esptool_args?: { chip?: string };
+          };
+
+          if (parsed.flash_files && typeof parsed.flash_files === 'object') {
+            const entries = Object.entries(parsed.flash_files).sort(
+              (a, b) => (parseHexOffset(a[0]) ?? 0) - (parseHexOffset(b[0]) ?? 0)
+            );
+            const matchedSlots: FlashSlot[] = [];
+
+            for (const [offsetHex, relTarget] of entries) {
+              const normTarget = relTarget.replace(/\\/g, '/').toLowerCase();
+              const targetBase = normTarget.split('/').pop() ?? normTarget;
+              const found =
+                binItems.find((b) => b.relPath.replace(/\\/g, '/').toLowerCase().endsWith(normTarget)) ??
+                binItems.find((b) => b.file.name.toLowerCase() === targetBase);
+              if (!found) continue;
+
+              const bytes = new Uint8Array(await found.file.arrayBuffer());
+              const [sha, md5] = await Promise.all([
+                sha256Short(bytes),
+                Promise.resolve(md5Hex(bytes)),
+              ]);
+
+              const lowerName = found.file.name.toLowerCase();
+              const isBootApp = /boot_app\d*|ota_data/.test(lowerName);
+              const label = lowerName.includes('bootloader')
+                ? 'Bootloader'
+                : lowerName.includes('partition')
+                  ? 'Partition Table'
+                  : isBootApp
+                    ? 'boot_app0 (OTA)'
+                    : lowerName.includes('spiffs')
+                      ? 'SPIFFS'
+                      : lowerName.includes('littlefs')
+                        ? 'LittleFS'
+                        : 'Firmware / App';
+
+              matchedSlots.push({
+                id: `idf-${offsetHex}-${matchedSlots.length}`,
+                label,
+                offset: offsetHex,
+                enabled: !isBootApp,
+                fileName: found.file.name,
+                fileSize: bytes.byteLength,
+                sha256: sha,
+                md5,
+                data: bytes,
+              });
+            }
+
+            if (matchedSlots.length > 0) {
+              setLayoutPreset('standard');
+              setSlots(matchedSlots);
+
+              if (parsed.flash_settings?.flash_mode) {
+                const fm = parsed.flash_settings.flash_mode.toLowerCase() as FlashModeValues;
+                if (FLASH_MODES.some((m) => m.value === fm)) setFlashMode(fm);
+              }
+              if (parsed.flash_settings?.flash_freq) {
+                const ff = parsed.flash_settings.flash_freq.toLowerCase() as FlashFreqValues;
+                if (FLASH_FREQS.some((f) => f.value === ff)) setFlashFreq(ff);
+              }
+              if (parsed.flash_settings?.flash_size) {
+                const fs = parsed.flash_settings.flash_size as FlashSizeValues;
+                if (FLASH_SIZES.some((s) => s.value === fs)) setFlashSize(fs);
+              }
+              if (parsed.extra_esptool_args?.chip) {
+                const mappedChip = mapChipNameToPreset(parsed.extra_esptool_args.chip);
+                if (mappedChip !== 'auto') setChipPreset(mappedChip);
+              }
+
+              const summary = matchedSlots.map((s) => `${s.fileName} @ ${s.offset}`).join(', ');
+              setStatusBanner({
+                tone: 'success',
+                text: `${sourceLabel} (ESP-IDF): ${matchedSlots.length} file .bin dimuat otomatis (${ignoredCount} file lain difilter).`,
+              });
+              appendConsole(
+                `[AUTO-FILTER ESP-IDF] ${sourceLabel}: ${matchedSlots.length} file cocok dimuat (${summary}). ${ignoredCount} file non-firmware diabaikan.`
+              );
+              trackEvent('outbound_click', `ESP32 Auto-Filter Folder ESP-IDF (${matchedSlots.length})`);
+              return;
+            }
+          }
+        } catch {
+          // Fall back to smart filename classification below
+        }
+      }
+
+      // 2. Smart filename classification (PlatformIO, Arduino IDE, custom release folder)
+      const hintText = `${sourceLabel} ${binItems.map((b) => b.relPath).join(' ')}`.toLowerCase();
+      const inferredPreset =
+        chipPreset === 'auto' ? mapChipNameToPreset(hintText) : chipPreset;
+      const inferredBootOffset =
+        CHIP_PRESETS.find((p) => p.id === inferredPreset)?.bootloaderOffset ??
+        currentPreset.bootloaderOffset;
+
+      const pickByRegex = (re: RegExp, exclude: Set<File>) =>
+        binItems.find((item) => !exclude.has(item.file) && re.test(item.file.name.toLowerCase()));
+
+      const used = new Set<File>();
+      const bootloaderItem = pickByRegex(/bootloader/, used);
+      if (bootloaderItem) used.add(bootloaderItem.file);
+
+      const partitionsItem = pickByRegex(/partition/, used);
+      if (partitionsItem) used.add(partitionsItem.file);
+
+      const bootAppItem = pickByRegex(/boot_app\d*|ota_data/, used);
+      if (bootAppItem) used.add(bootAppItem.file);
+
+      const mergedItem = pickByRegex(/merged|factory|full|combined|all[-_]?in[-_]?one/, used);
+      if (mergedItem) used.add(mergedItem.file);
+
+      const fsItems = binItems.filter(
+        (item) =>
+          !used.has(item.file) && /(spiffs|littlefs|fatfs|storage|nvs)/.test(item.file.name.toLowerCase())
+      );
+      fsItems.forEach((f) => used.add(f.file));
+
+      const remainingAppCandidates = binItems.filter((item) => !used.has(item.file));
+      const firmwareItem =
+        remainingAppCandidates.find((item) => /^firmware\.bin$/i.test(item.file.name)) ??
+        remainingAppCandidates.find((item) => /\.ino\.bin$/i.test(item.file.name)) ??
+        remainingAppCandidates.sort((a, b) => b.file.size - a.file.size)[0];
+
+      const hasMultiPartitionParts = Boolean(bootloaderItem || partitionsItem || bootAppItem);
+
+      // Single merged image or folder with only merged binary
+      if (mergedItem && !hasMultiPartitionParts && !firmwareItem) {
+        const bytes = new Uint8Array(await mergedItem.file.arrayBuffer());
         const [sha, md5] = await Promise.all([sha256Short(bytes), Promise.resolve(md5Hex(bytes))]);
-        const fsId = `fs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-        setSlots((prev) => [
-          ...prev,
+        setLayoutPreset('merged');
+        setSlots([
           {
-            id: fsId,
-            label: lower.includes('littlefs') ? 'LittleFS' : 'SPIFFS',
-            offset: '0x290000',
+            id: 'merged',
+            label: 'Merged Firmware',
+            offset: '0x0',
             enabled: true,
-            fileName: file.name,
+            fileName: mergedItem.file.name,
             fileSize: bytes.byteLength,
             sha256: sha,
             md5,
             data: bytes,
           },
         ]);
-      } else {
-        await loadFileIntoSlot('firmware', file);
+        setStatusBanner({
+          tone: 'success',
+          text: `${sourceLabel}: 1 file merged dimuat ke 0x0 (${ignoredCount} file lain difilter).`,
+        });
+        appendConsole(
+          `[AUTO-FILTER] ${sourceLabel}: ${mergedItem.file.name} @ 0x0 (${formatBytes(bytes.byteLength)}). ${ignoredCount} file lain diabaikan.`
+        );
+        return;
       }
-      appendConsole(`File dimuat: ${file.name} (${formatBytes(file.size)})`);
+
+      // Multi-partition mapping (or single app firmware into standard 0x10000)
+      if (inferredPreset !== 'auto' && chipPreset === 'auto') {
+        setChipPreset(inferredPreset);
+      }
+
+      const nextSlots = createStandardSlots(inferredBootOffset);
+      const fillSlot = async (slotId: string, item?: ScannedFileItem, defaultEnabled = true) => {
+        if (!item) return null;
+        const bytes = new Uint8Array(await item.file.arrayBuffer());
+        const [sha, md5] = await Promise.all([sha256Short(bytes), Promise.resolve(md5Hex(bytes))]);
+        const target = nextSlots.find((s) => s.id === slotId);
+        if (target) {
+          target.enabled = defaultEnabled;
+          target.fileName = item.file.name;
+          target.fileSize = bytes.byteLength;
+          target.sha256 = sha;
+          target.md5 = md5;
+          target.data = bytes;
+        }
+        return target;
+      };
+
+      const loadedSummary: string[] = [];
+      const bSlot = await fillSlot('bootloader', bootloaderItem);
+      if (bSlot) loadedSummary.push(`${bSlot.fileName} @ ${bSlot.offset}`);
+
+      const pSlot = await fillSlot('partitions', partitionsItem);
+      if (pSlot) loadedSummary.push(`${pSlot.fileName} @ ${pSlot.offset}`);
+
+      const otaSlot = await fillSlot('boot_app0', bootAppItem, false);
+      if (otaSlot) loadedSummary.push(`${otaSlot.fileName} @ ${otaSlot.offset} (uncek)`);
+
+      const appTarget = firmwareItem ?? (hasMultiPartitionParts ? undefined : mergedItem);
+      const fwSlot = await fillSlot('firmware', appTarget);
+      if (fwSlot) loadedSummary.push(`${fwSlot.fileName} @ ${fwSlot.offset}`);
+
+      for (const fsItem of fsItems) {
+        const lower = fsItem.file.name.toLowerCase();
+        const bytes = new Uint8Array(await fsItem.file.arrayBuffer());
+        const [sha, md5] = await Promise.all([sha256Short(bytes), Promise.resolve(md5Hex(bytes))]);
+        const fsOffset = lower.includes('nvs') ? '0x9000' : '0x290000';
+        const fsLabel = lower.includes('littlefs')
+          ? 'LittleFS'
+          : lower.includes('fatfs')
+            ? 'FatFS'
+            : lower.includes('nvs')
+              ? 'NVS'
+              : 'SPIFFS';
+        nextSlots.push({
+          id: `fs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          label: fsLabel,
+          offset: fsOffset,
+          enabled: true,
+          fileName: fsItem.file.name,
+          fileSize: bytes.byteLength,
+          sha256: sha,
+          md5,
+          data: bytes,
+        });
+        loadedSummary.push(`${fsItem.file.name} @ ${fsOffset}`);
+      }
+
+      setLayoutPreset('standard');
+      setSlots(nextSlots);
+
+      const skippedBins = Math.max(0, binItems.length - loadedSummary.length);
+      const totalFiltered = ignoredCount + skippedBins;
+      setStatusBanner({
+        tone: 'success',
+        text: `${sourceLabel}: ${loadedSummary.length} file .bin dimuat otomatis (${totalFiltered} file lain difilter).`,
+      });
+      appendConsole(
+        `[AUTO-FILTER] ${sourceLabel}: ${loadedSummary.length} file dimuat (${loadedSummary.join(', ')}). ${totalFiltered} file lain diabaikan.`
+      );
+      trackEvent('outbound_click', `ESP32 Auto-Filter Folder (${loadedSummary.length} bins)`);
+    },
+    [appendConsole, chipPreset, currentPreset.bootloaderOffset]
+  );
+
+  // Native Folder Picker Handler (Auto-filters all non-.bin files)
+  const handleSelectFolder = async (e: ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+    const rawItems: ScannedFileItem[] = Array.from(fileList).map((file) => {
+      const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+      return { file, relPath: rel };
+    });
+    const firstRel = rawItems[0]?.relPath || '';
+    const folderName = firstRel.includes('/') ? `Folder "${firstRel.split('/')[0]}"` : 'Folder';
+    e.target.value = '';
+    await autoFilterAndLoadFiles(rawItems, folderName);
+  };
+
+  // Smart Drag & Drop of files OR entire build folders
+  const handleDropFiles = async (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragActive(false);
+
+    const dtItems = e.dataTransfer.items;
+    if (dtItems && dtItems.length > 0) {
+      const entries: WebkitFileSystemEntryLike[] = [];
+      for (const item of Array.from(dtItems)) {
+        const entry = (
+          item as DataTransferItem & { webkitGetAsEntry?: () => WebkitFileSystemEntryLike | null }
+        ).webkitGetAsEntry?.();
+        if (entry) entries.push(entry);
+      }
+
+      if (entries.length > 0) {
+        const scanned = (await Promise.all(entries.map((entry) => readEntryRecursively(entry)))).flat();
+        const hasFolder = entries.some((entry) => entry.isDirectory);
+        if (hasFolder || scanned.length > 1) {
+          const label = hasFolder ? `Folder "${entries[0].name}"` : `${scanned.length} file`;
+          await autoFilterAndLoadFiles(scanned, label);
+          return;
+        }
+      }
     }
+
+    const files = Array.from(e.dataTransfer.files);
+    if (files.length === 0) return;
+
+    if (files.length > 1 || !files[0].name.toLowerCase().endsWith('.bin')) {
+      await autoFilterAndLoadFiles(
+        files.map((file) => ({ file, relPath: file.name })),
+        `${files.length} file`
+      );
+      return;
+    }
+
+    // Single .bin drop: respect active layout or smart-detect merged/slot
+    const file = files[0];
+    const lower = file.name.toLowerCase();
+    if (/merged|full|factory|combined/i.test(lower)) {
+      await autoFilterAndLoadFiles([{ file, relPath: file.name }], file.name);
+      return;
+    }
+
+    if (layoutPreset === 'merged') {
+      await loadFileIntoSlot('merged', file);
+    } else if (lower.includes('bootloader')) {
+      await loadFileIntoSlot('bootloader', file);
+    } else if (lower.includes('partition')) {
+      await loadFileIntoSlot('partitions', file);
+    } else if (lower.includes('boot_app0') || lower.includes('ota_data')) {
+      await loadFileIntoSlot('boot_app0', file);
+    } else if (lower.includes('spiffs') || lower.includes('littlefs') || lower.includes('fatfs')) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const [sha, md5] = await Promise.all([sha256Short(bytes), Promise.resolve(md5Hex(bytes))]);
+      const fsId = `fs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setSlots((prev) => [
+        ...prev,
+        {
+          id: fsId,
+          label: lower.includes('littlefs') ? 'LittleFS' : 'SPIFFS',
+          offset: '0x290000',
+          enabled: true,
+          fileName: file.name,
+          fileSize: bytes.byteLength,
+          sha256: sha,
+          md5,
+          data: bytes,
+        },
+      ]);
+    } else {
+      await loadFileIntoSlot('firmware', file);
+    }
+    appendConsole(`File dimuat: ${file.name} (${formatBytes(file.size)})`);
   };
 
   const handleAddCustomSlot = () => {
@@ -1384,12 +1789,30 @@ export function Esp32FlasherView({ onBackHome }: Esp32FlasherViewProps) {
                 <span className="font-mono text-[11px] font-bold tracking-wider text-zinc-200">
                   FIRMWARE PARTITION TABLE
                 </span>
-                <span className="font-mono text-[10px] text-zinc-500">
-                  · Drag &amp; drop .bin
+                <span className="hidden font-mono text-[10px] text-zinc-500 sm:inline">
+                  · Drag folder / .bin
                 </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  ref={folderInputRef}
+                  type="file"
+                  multiple
+                  onChange={handleSelectFolder}
+                  className="sr-only"
+                  aria-label="Pilih folder build firmware ESP32"
+                />
+                <button
+                  type="button"
+                  onClick={() => folderInputRef.current?.click()}
+                  title="Pilih folder build (PlatformIO / ESP-IDF / Arduino) — otomatis filter file .bin & offset"
+                  className="inline-flex min-h-7 items-center gap-1 rounded border border-cyan-500/60 bg-cyan-500/15 px-2.5 font-mono text-[10px] font-bold text-cyan-200 transition-colors hover:bg-cyan-500/25 whitespace-nowrap shrink-0"
+                >
+                  <FolderSearch className="h-3 w-3" aria-hidden="true" />
+                  <span>PILIH FOLDER</span>
+                </button>
+
                 <div className="flex items-center gap-0.5 rounded-md border border-zinc-700/80 bg-[#070B10] p-0.5">
                   <button
                     type="button"
@@ -1684,10 +2107,10 @@ export function Esp32FlasherView({ onBackHome }: Esp32FlasherViewProps) {
           </div>
         </div>
 
-        {/* RIGHT HARDWARE DECK (5 cols): 4-Cell OLED Spec Strip + Full-Height Recessed Terminal */}
-        <div className="flex flex-col gap-3 lg:col-span-5">
+        {/* RIGHT HARDWARE DECK (5 cols): 4-Cell OLED Spec Strip + Locked-Height Recessed Terminal */}
+        <div className="flex min-h-0 min-w-0 flex-col gap-3 lg:col-span-5">
           {/* 1. 4-CELL OLED HARDWARE TELEMETRY STRIP */}
-          <div className="grid grid-cols-2 gap-2 rounded-xl border-2 border-zinc-800 bg-[#060A0F] p-2.5 font-mono">
+          <div className="grid shrink-0 grid-cols-2 gap-2 rounded-xl border-2 border-zinc-800 bg-[#060A0F] p-2.5 font-mono">
             <div className="rounded-lg border border-zinc-800/90 bg-[#0B1018] px-2.5 py-2">
               <span className="block text-[9.5px] font-bold tracking-wider text-zinc-500">
                 CHIP / TARGET
@@ -1726,10 +2149,10 @@ export function Esp32FlasherView({ onBackHome }: Esp32FlasherViewProps) {
             </button>
           </div>
 
-          {/* 2. RECESSED HARDWARE TERMINAL / MONITOR / CLI BEZEL */}
-          <div className="flex min-h-[380px] flex-1 flex-col overflow-hidden rounded-xl border-2 border-zinc-800 bg-[#05080D]">
+          {/* 2. RECESSED HARDWARE TERMINAL / MONITOR / CLI BEZEL (FIXED SCROLLABLE HEIGHT) */}
+          <div className="flex h-[420px] min-h-0 flex-col overflow-hidden rounded-xl border-2 border-zinc-800 bg-[#05080D] lg:h-auto lg:min-h-[380px] lg:flex-1">
             {/* Bezel Mode Switcher Header */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#0D131C] px-2.5 py-2">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#0D131C] px-2.5 py-2">
               <div className="flex items-center gap-1 rounded-md border border-zinc-700/80 bg-[#070B10] p-0.5">
                 <button
                   type="button"
@@ -1841,189 +2264,196 @@ export function Esp32FlasherView({ onBackHome }: Esp32FlasherViewProps) {
               )}
             </div>
 
-            {/* TAB 1: FLASH CONSOLE */}
-            {activeTab === 'console' && (
-              <div className="flex-1 overflow-y-auto p-3.5 font-mono text-[11.5px] leading-relaxed text-zinc-200">
-                {consoleLines.length === 0 ? (
-                  <p className="text-zinc-500">Console kosong.</p>
-                ) : (
-                  consoleLines.map((line, idx) => {
-                    const tone =
-                      line.includes('[ERROR]') || line.toLowerCase().includes('error')
-                        ? 'text-rose-400'
-                        : line.includes('Hash of data verified') ||
-                            line.includes('berhasil') ||
-                            line.includes('Stub aktif')
-                          ? 'text-emerald-400'
-                          : line.startsWith('Writing at') || line.startsWith('Compressed')
-                            ? 'text-cyan-300'
-                            : 'text-zinc-300';
-                    return (
-                      <div key={idx} className={`break-words whitespace-pre-wrap ${tone}`}>
-                        {line}
-                      </div>
-                    );
-                  })
-                )}
-                <div ref={consoleEndRef} />
-              </div>
-            )}
-
-            {/* TAB 2: UART SERIAL MONITOR */}
-            {activeTab === 'monitor' && (
-              <div className="flex flex-1 flex-col">
-                <div className="flex items-center justify-between border-b border-zinc-800/80 bg-[#0A0F17] px-3 py-1.5 font-mono text-[10px] text-zinc-400">
-                  <div className="flex items-center gap-3">
-                    <label className="inline-flex cursor-pointer items-center gap-1.5">
-                      <input
-                        type="checkbox"
-                        checked={monitorTimestamps}
-                        onChange={(e) => setMonitorTimestamps(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-900 accent-emerald-500"
-                      />
-                      <span>TIME</span>
-                    </label>
-                    <label className="inline-flex cursor-pointer items-center gap-1.5">
-                      <input
-                        type="checkbox"
-                        checked={monitorAutoScroll}
-                        onChange={(e) => setMonitorAutoScroll(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-900 accent-emerald-500"
-                      />
-                      <span>SCROLL</span>
-                    </label>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setMonitorLines([])}
-                    className="text-zinc-400 hover:text-zinc-100"
-                  >
-                    CLEAR
-                  </button>
-                </div>
-
-                <div className="flex-1 overflow-y-auto p-3.5 font-mono text-[11.5px] leading-relaxed text-emerald-300">
-                  {monitorLines.map((line, idx) => (
-                    <div key={idx} className="break-words whitespace-pre-wrap">
-                      {line}
-                    </div>
-                  ))}
-                  <div ref={monitorEndRef} />
-                </div>
-
-                <form
-                  onSubmit={handleSendMonitorTx}
-                  className="flex items-center gap-1.5 border-t border-zinc-800 bg-[#0D131C] p-2"
+            {/* Locked-Height Inner Viewport so Log Lines Scroll Inside Without Expanding the Page */}
+            <div className="relative min-h-0 flex-1">
+              {/* TAB 1: FLASH CONSOLE */}
+              {activeTab === 'console' && (
+                <div
+                  ref={consoleBoxRef}
+                  className="h-full overflow-y-auto p-3.5 font-mono text-[11.5px] leading-relaxed text-zinc-200 lg:absolute lg:inset-0"
                 >
-                  <input
-                    type="text"
-                    value={monitorInput}
-                    onChange={(e) => setMonitorInput(e.target.value)}
-                    disabled={!monitorRunning}
-                    placeholder={
-                      monitorRunning ? 'Kirim perintah UART...' : 'Klik MULAI untuk buka UART'
-                    }
-                    className="min-h-8 flex-1 rounded border border-zinc-700 bg-[#06090E] px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-emerald-500 disabled:opacity-45"
-                  />
-                  <select
-                    value={monitorLineEnding}
-                    onChange={(e) =>
-                      setMonitorLineEnding(e.target.value as 'crlf' | 'lf' | 'none')
-                    }
-                    className="min-h-8 rounded border border-zinc-700 bg-[#06090E] px-1.5 font-mono text-[10px] text-zinc-300"
-                  >
-                    <option value="crlf">CR+LF</option>
-                    <option value="lf">LF</option>
-                    <option value="none">NONE</option>
-                  </select>
-                  <button
-                    type="submit"
-                    disabled={!monitorRunning || !monitorInput}
-                    className="inline-flex min-h-8 items-center gap-1 rounded border border-emerald-400/70 bg-emerald-500/20 px-2.5 font-mono text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-40"
-                  >
-                    <Send className="h-3 w-3" aria-hidden="true" />
-                    <span>TX</span>
-                  </button>
-                </form>
-              </div>
-            )}
+                  {consoleLines.length === 0 ? (
+                    <p className="text-zinc-500">Console kosong.</p>
+                  ) : (
+                    consoleLines.map((line, idx) => {
+                      const tone =
+                        line.includes('[ERROR]') || line.toLowerCase().includes('error')
+                          ? 'text-rose-400'
+                          : line.includes('Hash of data verified') ||
+                              line.includes('berhasil') ||
+                              line.includes('Stub aktif')
+                            ? 'text-emerald-400'
+                            : line.startsWith('Writing at') || line.startsWith('Compressed')
+                              ? 'text-cyan-300'
+                              : 'text-zinc-300';
+                      return (
+                        <div key={idx} className={`break-words whitespace-pre-wrap ${tone}`}>
+                          {line}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
 
-            {/* TAB 3: ESPTOOL.PY CLI & BOOTLOADER GUIDE */}
-            {activeTab === 'cli' && (
-              <div className="flex flex-1 flex-col justify-between gap-3 overflow-y-auto p-3.5 font-mono text-xs">
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-amber-300">
-                      ESPTOOL.PY COMMAND
-                    </span>
+              {/* TAB 2: UART SERIAL MONITOR */}
+              {activeTab === 'monitor' && (
+                <div className="flex h-full flex-col lg:absolute lg:inset-0">
+                  <div className="flex shrink-0 items-center justify-between border-b border-zinc-800/80 bg-[#0A0F17] px-3 py-1.5 font-mono text-[10px] text-zinc-400">
+                    <div className="flex items-center gap-3">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={monitorTimestamps}
+                          onChange={(e) => setMonitorTimestamps(e.target.checked)}
+                          className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-900 accent-emerald-500"
+                        />
+                        <span>TIME</span>
+                      </label>
+                      <label className="inline-flex cursor-pointer items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={monitorAutoScroll}
+                          onChange={(e) => setMonitorAutoScroll(e.target.checked)}
+                          className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-900 accent-emerald-500"
+                        />
+                        <span>SCROLL</span>
+                      </label>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => copyText('esptool-cli', esptoolCliCommand)}
-                      className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-[#141B26] px-2 py-0.5 text-[10px] font-bold text-cyan-300 hover:border-cyan-500"
+                      onClick={() => setMonitorLines([])}
+                      className="text-zinc-400 hover:text-zinc-100"
                     >
-                      {copiedKey === 'esptool-cli' ? (
-                        <>
-                          <Check className="h-3 w-3 text-emerald-400" />
-                          <span>TERSALIN</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3" />
-                          <span>SALIN</span>
-                        </>
-                      )}
+                      CLEAR
                     </button>
                   </div>
-                  <pre className="mt-2 overflow-x-auto rounded-lg border border-zinc-800 bg-[#090D14] p-3 text-[11px] leading-relaxed text-zinc-200">
-                    <code>{esptoolCliCommand}</code>
-                  </pre>
-                </div>
 
-                <div className="space-y-2 border-t border-zinc-800 pt-3">
-                  <p className="text-[11px] font-bold text-zinc-200">OFFSET STANDAR ESP-IDF</p>
-                  <div className="grid grid-cols-2 gap-2 text-[10.5px]">
-                    <div className="rounded-lg border border-zinc-800 bg-[#0A0F17] p-2.5">
-                      <span className="block font-bold text-cyan-300">ESP32 / S2</span>
-                      <span className="mt-1 block leading-relaxed text-zinc-400">
-                        0x1000 bootloader.bin
-                        <br />
-                        0x8000 partitions.bin
-                        <br />
-                        0x10000 firmware.bin
+                  <div
+                    ref={monitorBoxRef}
+                    className="min-h-0 flex-1 overflow-y-auto p-3.5 font-mono text-[11.5px] leading-relaxed text-emerald-300"
+                  >
+                    {monitorLines.map((line, idx) => (
+                      <div key={idx} className="break-words whitespace-pre-wrap">
+                        {line}
+                      </div>
+                    ))}
+                  </div>
+
+                  <form
+                    onSubmit={handleSendMonitorTx}
+                    className="flex shrink-0 items-center gap-1.5 border-t border-zinc-800 bg-[#0D131C] p-2"
+                  >
+                    <input
+                      type="text"
+                      value={monitorInput}
+                      onChange={(e) => setMonitorInput(e.target.value)}
+                      disabled={!monitorRunning}
+                      placeholder={
+                        monitorRunning ? 'Kirim perintah UART...' : 'Klik MULAI untuk buka UART'
+                      }
+                      className="min-h-8 flex-1 rounded border border-zinc-700 bg-[#06090E] px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-emerald-500 disabled:opacity-45"
+                    />
+                    <select
+                      value={monitorLineEnding}
+                      onChange={(e) =>
+                        setMonitorLineEnding(e.target.value as 'crlf' | 'lf' | 'none')
+                      }
+                      className="min-h-8 rounded border border-zinc-700 bg-[#06090E] px-1.5 font-mono text-[10px] text-zinc-300"
+                    >
+                      <option value="crlf">CR+LF</option>
+                      <option value="lf">LF</option>
+                      <option value="none">NONE</option>
+                    </select>
+                    <button
+                      type="submit"
+                      disabled={!monitorRunning || !monitorInput}
+                      className="inline-flex min-h-8 items-center gap-1 rounded border border-emerald-400/70 bg-emerald-500/20 px-2.5 font-mono text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-40"
+                    >
+                      <Send className="h-3 w-3" aria-hidden="true" />
+                      <span>TX</span>
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {/* TAB 3: ESPTOOL.PY CLI & BOOTLOADER GUIDE */}
+              {activeTab === 'cli' && (
+                <div className="flex h-full flex-col justify-between gap-3 overflow-y-auto p-3.5 font-mono text-xs lg:absolute lg:inset-0">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-amber-300">
+                        ESPTOOL.PY COMMAND
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => copyText('esptool-cli', esptoolCliCommand)}
+                        className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-[#141B26] px-2 py-0.5 text-[10px] font-bold text-cyan-300 hover:border-cyan-500"
+                      >
+                        {copiedKey === 'esptool-cli' ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-400" />
+                            <span>TERSALIN</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            <span>SALIN</span>
+                          </>
+                        )}
+                      </button>
                     </div>
-                    <div className="rounded-lg border border-zinc-800 bg-[#0A0F17] p-2.5">
-                      <span className="block font-bold text-emerald-300">S3 / C3 / C6 / H2</span>
-                      <span className="mt-1 block leading-relaxed text-zinc-400">
-                        0x0 bootloader.bin
-                        <br />
-                        0x8000 partitions.bin
-                        <br />
-                        0x10000 firmware.bin
-                      </span>
+                    <pre className="mt-2 overflow-x-auto rounded-lg border border-zinc-800 bg-[#090D14] p-3 text-[11px] leading-relaxed text-zinc-200">
+                      <code>{esptoolCliCommand}</code>
+                    </pre>
+                  </div>
+
+                  <div className="space-y-2 border-t border-zinc-800 pt-3">
+                    <p className="text-[11px] font-bold text-zinc-200">OFFSET STANDAR ESP-IDF</p>
+                    <div className="grid grid-cols-2 gap-2 text-[10.5px]">
+                      <div className="rounded-lg border border-zinc-800 bg-[#0A0F17] p-2.5">
+                        <span className="block font-bold text-cyan-300">ESP32 / S2</span>
+                        <span className="mt-1 block leading-relaxed text-zinc-400">
+                          0x1000 bootloader.bin
+                          <br />
+                          0x8000 partitions.bin
+                          <br />
+                          0x10000 firmware.bin
+                        </span>
+                      </div>
+                      <div className="rounded-lg border border-zinc-800 bg-[#0A0F17] p-2.5">
+                        <span className="block font-bold text-emerald-300">S3 / C3 / C6 / H2</span>
+                        <span className="mt-1 block leading-relaxed text-zinc-400">
+                          0x0 bootloader.bin
+                          <br />
+                          0x8000 partitions.bin
+                          <br />
+                          0x10000 firmware.bin
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="border-t border-zinc-800 pt-3 font-sans text-xs leading-relaxed text-zinc-400">
-                  <p className="font-mono text-[11px] font-bold text-zinc-200">
-                    DOWNLOAD MODE MANUAL
-                  </p>
-                  <ol className="mt-1.5 list-decimal space-y-1 pl-4">
-                    <li>
-                      Tahan tombol <span className="font-mono text-zinc-200">BOOT</span> (IO0/IO9).
-                    </li>
-                    <li>
-                      Tekan singkat tombol <span className="font-mono text-zinc-200">EN/RST</span>.
-                    </li>
-                    <li>
-                      Lepas <span className="font-mono text-zinc-200">BOOT</span>, lalu klik{' '}
-                      <span className="font-mono text-cyan-300">CONNECT USB</span>.
-                    </li>
-                  </ol>
+                  <div className="border-t border-zinc-800 pt-3 font-sans text-xs leading-relaxed text-zinc-400">
+                    <p className="font-mono text-[11px] font-bold text-zinc-200">
+                      DOWNLOAD MODE MANUAL
+                    </p>
+                    <ol className="mt-1.5 list-decimal space-y-1 pl-4">
+                      <li>
+                        Tahan tombol <span className="font-mono text-zinc-200">BOOT</span> (IO0/IO9).
+                      </li>
+                      <li>
+                        Tekan singkat tombol <span className="font-mono text-zinc-200">EN/RST</span>.
+                      </li>
+                      <li>
+                        Lepas <span className="font-mono text-zinc-200">BOOT</span>, lalu klik{' '}
+                        <span className="font-mono text-cyan-300">CONNECT USB</span>.
+                      </li>
+                    </ol>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       </div>
