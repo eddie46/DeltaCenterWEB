@@ -8,7 +8,6 @@ interface NavbarProps {
   activePage: ActivePage;
   onToggleTheme: () => void;
   onNavigate: (page: ActivePage) => void;
-  onOpenAnalyticsDrawer: () => void;
 }
 
 const NAV_ITEMS: Array<{ page: ActivePage; label: string }> = [
@@ -23,7 +22,6 @@ export function Navbar({
   activePage,
   onToggleTheme,
   onNavigate,
-  onOpenAnalyticsDrawer,
 }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -64,14 +62,25 @@ export function Navbar({
           })}
         </nav>
 
-        {/* Zone 3: Single Primary Action (desktop) / Menu button (mobile) */}
+        {/* Zone 3: Theme Toggle (desktop) / Menu button (mobile) */}
         <div className="flex items-center shrink-0">
           <button
             type="button"
-            onClick={onOpenAnalyticsDrawer}
-            className="hidden min-h-10 items-center justify-center rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 whitespace-nowrap shrink-0 md:inline-flex dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-blue-500 dark:hover:text-white"
+            onClick={onToggleTheme}
+            aria-label={theme === 'dark' ? 'Beralih ke mode terang' : 'Beralih ke mode gelap'}
+            className="hidden min-h-10 items-center justify-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors duration-150 hover:border-zinc-300 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 whitespace-nowrap shrink-0 md:inline-flex dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
           >
-            Analitik & Deploy
+            {theme === 'dark' ? (
+              <>
+                <Sun className="h-4 w-4" aria-hidden="true" />
+                <span>Terang</span>
+              </>
+            ) : (
+              <>
+                <Moon className="h-4 w-4" aria-hidden="true" />
+                <span>Gelap</span>
+              </>
+            )}
           </button>
 
           <button
@@ -113,7 +122,7 @@ export function Navbar({
             })}
           </nav>
 
-          <div className="mt-4 flex items-center justify-between gap-3">
+          <div className="mt-4 flex items-center justify-start">
             <button
               type="button"
               onClick={onToggleTheme}
@@ -130,17 +139,6 @@ export function Navbar({
                   <span>Mode Gelap</span>
                 </>
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setMobileOpen(false);
-                onOpenAnalyticsDrawer();
-              }}
-              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
-            >
-              Analitik & Deploy
             </button>
           </div>
         </div>

@@ -6,7 +6,6 @@ interface FooterProps {
   onToggleTheme: () => void;
   customDomain: string;
   onNavigateHome: () => void;
-  onOpenAnalyticsDrawer: () => void;
 }
 
 export function Footer({
@@ -14,7 +13,6 @@ export function Footer({
   onToggleTheme,
   customDomain,
   onNavigateHome,
-  onOpenAnalyticsDrawer,
 }: FooterProps) {
   return (
     <footer className="border-t border-zinc-200 py-10 dark:border-zinc-800">
@@ -36,13 +34,6 @@ export function Footer({
             className="transition-colors hover:text-zinc-950 dark:hover:text-zinc-100"
           >
             Beranda
-          </button>
-          <button
-            type="button"
-            onClick={onOpenAnalyticsDrawer}
-            className="transition-colors hover:text-blue-600 dark:hover:text-blue-400"
-          >
-            Analitik & Deploy
           </button>
           <button
             type="button"

@@ -4,7 +4,6 @@
  */
 
 import { useEffect, useState } from 'react';
-import { AnalyticsVercelDrawer } from './components/AnalyticsVercelDrawer';
 import { DeltaWorkspaceView, type DeltaToolId } from './components/DeltaWorkspaceView';
 import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';
@@ -12,10 +11,8 @@ import { Navbar } from './components/Navbar';
 import {
   getIntegrationSettings,
   initializeVisitorTracking,
-  saveIntegrationSettings,
   trackEvent,
 } from './lib/analytics';
-import type { IntegrationSettings } from './types/portfolio';
 
 export type ActivePage = 'beranda' | DeltaToolId;
 
@@ -37,10 +34,7 @@ function getPageFromHash(): ActivePage {
 
 export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
-  const [settings, setSettings] = useState<IntegrationSettings>(() =>
-    getIntegrationSettings()
-  );
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [customDomain] = useState<string>(() => getIntegrationSettings().customDomain);
   const [activePage, setActivePage] = useState<ActivePage>(getPageFromHash);
 
   // Sync dark mode class & localStorage
@@ -86,11 +80,6 @@ export default function App() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
-  const handleSaveSettings = (next: IntegrationSettings) => {
-    const updated = saveIntegrationSettings(next);
-    setSettings(updated);
-  };
-
   return (
     <div className="flex min-h-screen flex-col bg-[#FAFAFA] text-zinc-900 transition-colors duration-200 dark:bg-[#09090B] dark:text-zinc-100">
       <a
@@ -105,7 +94,6 @@ export default function App() {
         activePage={activePage}
         onToggleTheme={handleToggleTheme}
         onNavigate={navigateTo}
-        onOpenAnalyticsDrawer={() => setDrawerOpen(true)}
       />
 
       <main
@@ -121,7 +109,6 @@ export default function App() {
             theme={theme}
             onToggleTheme={handleToggleTheme}
             onOpenTool={(tool) => navigateTo(tool)}
-            onOpenAnalyticsDrawer={() => setDrawerOpen(true)}
           />
         ) : (
           <DeltaWorkspaceView
@@ -135,16 +122,8 @@ export default function App() {
       <Footer
         theme={theme}
         onToggleTheme={handleToggleTheme}
-        customDomain={settings.customDomain}
+        customDomain={customDomain}
         onNavigateHome={() => navigateTo('beranda')}
-        onOpenAnalyticsDrawer={() => setDrawerOpen(true)}
-      />
-
-      <AnalyticsVercelDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        settings={settings}
-        onSaveSettings={handleSaveSettings}
       />
     </div>
   );

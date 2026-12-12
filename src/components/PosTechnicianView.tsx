@@ -401,12 +401,22 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     );
   };
 
-  const handleSignedIn = (signedInUser: User, token: string) => {
+  const handleSignedIn = (
+    signedInUser: User,
+    token: string | null,
+    method: 'google' | 'email-login' | 'email-signup' = 'google'
+  ) => {
     setUser(signedInUser);
     setAccessToken(token);
     setLinkedSheet(loadLinkedSheet(signedInUser.email));
     setSyncError(null);
-    trackEvent('outbound_click', 'POS Login Google');
+    const eventLabel =
+      method === 'email-signup'
+        ? 'POS Daftar Email'
+        : method === 'email-login'
+          ? 'POS Login Email'
+          : 'POS Login Google';
+    trackEvent('outbound_click', eventLabel);
   };
 
   const handleReconnectSheets = async () => {

@@ -2,16 +2,22 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   browserLocalPersistence,
   browserSessionPersistence,
+  createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   setPersistence,
+  signInWithEmailAndPassword,
   signInWithPopup,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const SCOPES = ['https://www.googleapis.com/auth/spreadsheets'] as const;
+
+export type PosAuthMethod = 'google' | 'email-login' | 'email-signup';
 
 const REMEMBER_PREF_KEY = 'delta_pos_remember_me';
 
@@ -95,6 +101,74 @@ export async function googleSignIn(
   } finally {
     isSigningIn = false;
   }
+}
+
+export async function emailSignUp(params: {
+  displayName: string;
+  email: string;
+  password: string;
+  rememberMe: boolean;
+}): Promise<{ user: User; accessToken: null }> {
+  setRememberMePreference(params.rememberMe);
+  isSigningIn = true;
+  try {
+    await setPersistence(
+      auth,
+      params.rememberMe ? browserLocalPersistence : browserSessionPersistence
+    );
+
+    const result = await createUserWithEmailAndPassword(
+      auth,
+      params.email.trim(),
+      params.password
+    );
+
+    const cleanName = params.displayName.trim();
+    if (cleanName) {
+      await updateProfile(result.user, { displayName: cleanName });
+    }
+
+    cachedAccessToken = null;
+    return {
+      user: auth.currentUser ?? result.user,
+      accessToken: null,
+    };
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+export async function emailSignIn(params: {
+  email: string;
+  password: string;
+  rememberMe: boolean;
+}): Promise<{ user: User; accessToken: null }> {
+  setRememberMePreference(params.rememberMe);
+  isSigningIn = true;
+  try {
+    await setPersistence(
+      auth,
+      params.rememberMe ? browserLocalPersistence : browserSessionPersistence
+    );
+
+    const result = await signInWithEmailAndPassword(
+      auth,
+      params.email.trim(),
+      params.password
+    );
+
+    cachedAccessToken = null;
+    return {
+      user: result.user,
+      accessToken: null,
+    };
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+export async function resetPosPassword(email: string): Promise<void> {
+  await sendPasswordResetEmail(auth, email.trim());
 }
 
 export function getAccessToken(): string | null {
