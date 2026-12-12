@@ -10,11 +10,11 @@ export const SITE_PROFILE = {
   role: 'Delta Center · Portal Digital & Portofolio',
   location: 'Jakarta, Indonesia',
   timezone: 'WIB (UTC+7)',
-  email: 'halo@deltacenter.web.id',
+  email: 'halo@deltacenter.my.id',
   heroImage: '/src/assets/images/hero_workspace_portrait_1797049095075.jpg',
   heroImageAlt: 'Ruang kerja digital Delta Center dengan pencahayaan alami yang tenang',
   defaultGitHubUsername: import.meta.env.VITE_GITHUB_USERNAME || 'vercel',
-  defaultCustomDomain: import.meta.env.VITE_CUSTOM_DOMAIN || 'deltacenter.web.id',
+  defaultCustomDomain: import.meta.env.VITE_CUSTOM_DOMAIN || 'deltacenter.my.id',
   social: {
     github: 'https://github.com/vercel',
     linkedin: 'https://linkedin.com',
