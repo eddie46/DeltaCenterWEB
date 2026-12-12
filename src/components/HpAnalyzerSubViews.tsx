@@ -32,17 +32,23 @@ import {
 import type { WaveMenuId, WaveTelemetryState } from '../lib/waveIdSerial';
 import {
   classifyBootCurrent,
-  DmmBargraph,
   DsoScopeCanvas,
   PowerCurveCanvas,
   SolderThermalCanvas,
 } from './HpBenchCharts';
+import { BenchPsu3D } from './BenchPsu3D';
+import { DigitalMultimeter3D } from './DigitalMultimeter3D';
+import { SpecialtyInstrument3D } from './SpecialtyInstrument3D';
+
+export type ProbeSubMode = 'VOLT' | 'DIODE' | 'OHM' | 'TEMP';
+export type PowerSubMode = 'PSU' | 'MBR';
 
 interface HpAnalyzerSubViewsProps {
   activeMenu: Exclude<WaveMenuId, 'beranda'>;
   state: WaveTelemetryState;
   onSendCommand: (cmd: string) => Promise<void>;
-  onSelectMenu: (menu: Exclude<WaveMenuId, 'beranda'>) => void;
+  onSwitchProbeMode: (mode: ProbeSubMode) => void;
+  onSwitchPowerMode: (mode: PowerSubMode) => void;
   onClearUart: () => void;
   onClearOsc: () => void;
   onResetPowerCurve: (channel: 'usb' | 'psu') => void;
@@ -130,7 +136,8 @@ export function HpAnalyzerSubViews({
   activeMenu,
   state,
   onSendCommand,
-  onSelectMenu,
+  onSwitchProbeMode,
+  onSwitchPowerMode,
   onClearUart,
   onClearOsc,
   onResetPowerCurve,
@@ -139,12 +146,12 @@ export function HpAnalyzerSubViews({
 }: HpAnalyzerSubViewsProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // PSU / MBR inputs
+  // Unified PSU / MBR inputs
   const [customVolt, setCustomVolt] = useState(state.psu.setVolt.toFixed(2));
   const [ocpInput, setOcpInput] = useState(state.psu.ocpThreshold.toFixed(1));
   const [usbViewCap, setUsbViewCap] = useState(false);
 
-  // Bench DMM states (HOLD, Beep audio, Pin measurement log)
+  // Unified Multimeter DMM states
   const [dmmHold, setDmmHold] = useState(false);
   const [heldReading, setHeldReading] = useState<string | null>(null);
   const [audioBeepEnabled, setAudioBeepEnabled] = useState(false);
@@ -203,9 +210,14 @@ export function HpAnalyzerSubViews({
     if (state.settings.wifiSsid) setWifiSsid(state.settings.wifiSsid);
   }, [state.settings.wifiSsid]);
 
-  // Audible continuity beep in Diode mode when SHORT is detected and enabled
+  // Audible continuity beep in Multimeter Diode mode when SHORT is detected
   useEffect(() => {
-    if (!audioBeepEnabled || activeMenu !== 'diode' || state.probe.diodeState !== 'SHORT') {
+    if (
+      !audioBeepEnabled ||
+      activeMenu !== 'multimeter' ||
+      state.probe.activeMode !== 'DIODE' ||
+      state.probe.diodeState !== 'SHORT'
+    ) {
       return;
     }
     try {
@@ -223,7 +235,13 @@ export function HpAnalyzerSubViews({
     } catch {
       // Abaikan jika browser membatasi Web Audio
     }
-  }, [audioBeepEnabled, activeMenu, state.probe.diodeState, state.probe.diodeVdrop]);
+  }, [
+    audioBeepEnabled,
+    activeMenu,
+    state.probe.activeMode,
+    state.probe.diodeState,
+    state.probe.diodeVdrop,
+  ]);
 
   // Auto-scroll UART2 log
   useEffect(() => {
@@ -249,10 +267,13 @@ export function HpAnalyzerSubViews({
     const watt = state.usb.volt * state.usb.curr;
     const dpDiff = Math.abs(state.usb.dp - state.usb.dm);
     return (
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="space-y-5 lg:col-span-8">
-          {/* Obsidian OLED Instrument Display */}
-          <div className="overflow-hidden rounded-xl border border-zinc-800 bg-[#07090E] text-zinc-100">
+      <div className="space-y-5">
+        {/* Authentic 3D Power-Z Style Inline USB Doctor Tester */}
+        <SpecialtyInstrument3D mode="usb" state={state} onAction={(cmd) => void onSendCommand(cmd)} />
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="space-y-5 lg:col-span-8">
+            <div className="overflow-hidden rounded-xl border border-zinc-800 bg-[#07090E] text-zinc-100">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#0B0E17] px-4 py-2.5 font-mono text-xs">
               <div className="flex items-center gap-2 text-cyan-400">
                 <Usb className="h-4 w-4" aria-hidden="true" />
@@ -293,7 +314,6 @@ export function HpAnalyzerSubViews({
               </div>
             </div>
 
-            {/* Data lines D+ / D- diagnostics */}
             <div className="grid grid-cols-3 divide-x divide-zinc-800/80 border-t border-zinc-800 bg-[#0B0E17] px-4 py-3 font-mono text-xs tabular-nums">
               <div>
                 <span className="text-zinc-500">Jalur D+: </span>
@@ -312,7 +332,6 @@ export function HpAnalyzerSubViews({
             </div>
           </div>
 
-          {/* Live Dual-Trace Charging Curve */}
           <PowerCurveCanvas
             history={state.usb.history}
             maxCurrentScale={3.0}
@@ -381,7 +400,6 @@ export function HpAnalyzerSubViews({
             </div>
           </div>
 
-          {/* Charging diagnosis reference for HP technicians */}
           <div className="rounded-xl border border-zinc-200 bg-white p-5 space-y-2.5 text-xs dark:border-zinc-800 dark:bg-[#111114]">
             <h3 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Panduan Cepat Analisa Cas HP
@@ -415,26 +433,122 @@ export function HpAnalyzerSubViews({
           </div>
         </div>
       </div>
+      </div>
     );
   }
 
   // =========================================================================
-  // 2. PSU MONITOR (QIANLI / MECHANIC BOOT CURRENT BENCH)
+  // 2. UNIFIED PSU & MBR SHORT KILLER MENU
   // =========================================================================
-  if (activeMenu === 'psu') {
+  if (activeMenu === 'psu-mbr') {
+    const isMbrMode = !state.psu.ocpEnabled;
     const watt = state.psu.volt * state.psu.curr;
     const bootDiag = classifyBootCurrent(state.psu.curr, state.psu.ocpTripped);
+    const activePresets = isMbrMode ? MBR_RAIL_PRESETS : PSU_RAIL_PRESETS;
+    const outputActive = isMbrMode ? state.psu.mbrOutput : state.psu.psuOutput;
+
+    const handleTogglePowerOutput = () => {
+      if (isMbrMode) {
+        void onSendCommand(state.psu.mbrOutput ? 'SET_MBR_OUTPUT:OFF' : 'SET_MBR_OUTPUT:ON');
+      } else {
+        void onSendCommand(state.psu.psuOutput ? 'SET_PSU_OUTPUT:OFF' : 'SET_PSU_OUTPUT:ON');
+      }
+    };
 
     return (
       <div className="space-y-5">
-        {state.psu.ocpTripped && (
+        {/* Dedicated Realistic 3D Benchtop DC Power Supply / MBR Short Killer */}
+        <BenchPsu3D
+          state={state}
+          onToggleOutput={handleTogglePowerOutput}
+          onSwitchMode={onSwitchPowerMode}
+          onSetVoltage={(v) => {
+            setCustomVolt(v.toFixed(2));
+            void onSendCommand(`SET_PSU_VOLT:${v.toFixed(2)}`);
+          }}
+          onResetOcp={() => void onSendCommand('RESET_OCP')}
+        />
+
+        {/* Quick Mode Switcher & Direct Output Control Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-[#111114]">
+          <div className="inline-flex items-center gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-zinc-900">
+            <button
+              type="button"
+              onClick={() => onSwitchPowerMode('PSU')}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                !isMbrMode
+                  ? 'bg-blue-600 text-white'
+                  : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'
+              }`}
+            >
+              <Gauge className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Mode PSU (OCP Aktif)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSwitchPowerMode('MBR')}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                isMbrMode
+                  ? 'bg-red-600 text-white'
+                  : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'
+              }`}
+            >
+              <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Mode MBR Short Killer (OCP OFF)</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-mono text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
+              {Math.round(state.psu.curr * 1000)} mA · {watt.toFixed(2)} W ·{' '}
+              <strong
+                className={
+                  bootDiag.tone === 'danger'
+                    ? 'text-red-500'
+                    : bootDiag.tone === 'warn'
+                      ? 'text-amber-500'
+                      : bootDiag.tone === 'ok'
+                        ? 'text-emerald-500'
+                        : 'text-zinc-600 dark:text-zinc-300'
+                }
+              >
+                {bootDiag.label}
+              </strong>
+            </span>
+
+            <button
+              type="button"
+              onClick={handleTogglePowerOutput}
+              className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-4 font-mono text-xs font-bold transition-colors ${
+                outputActive
+                  ? isMbrMode
+                    ? 'bg-red-600 text-white hover:bg-red-700'
+                    : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                  : 'border border-zinc-300 bg-zinc-100 text-zinc-800 hover:border-blue-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200'
+              }`}
+            >
+              <Power className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                {isMbrMode
+                  ? outputActive
+                    ? 'STOP INJEKSI MBR'
+                    : 'MULAI INJEKSI MBR'
+                  : outputActive
+                    ? 'OUTPUT PSU ON'
+                    : 'OUTPUT PSU OFF'}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {state.psu.ocpTripped && !isMbrMode && (
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-red-400 bg-red-50 px-5 py-3.5 dark:border-red-900/70 dark:bg-red-950/50">
             <div className="flex items-center gap-3 text-red-700 dark:text-red-300">
               <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
               <div>
                 <p className="text-sm font-semibold">OCP Proteksi Trip — Output Diputus Otomatis</p>
                 <p className="text-xs opacity-90">
-                  Arus melebihi batas {state.psu.ocpThreshold.toFixed(1)} A. Periksa short pada jalur VBAT/VPH_PWR sebelum mengaktifkan lagi.
+                  Arus melebihi batas {state.psu.ocpThreshold.toFixed(1)} A. Periksa short jalur VBAT/VPH_PWR atau pindah ke Mode MBR untuk tembak short.
                 </p>
               </div>
             </div>
@@ -449,105 +563,33 @@ export function HpAnalyzerSubViews({
         )}
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="space-y-5 lg:col-span-8">
-            {/* Obsidian Digital Bench PSU Display */}
-            <div className="overflow-hidden rounded-xl border border-zinc-800 bg-[#07090E] text-zinc-100">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 bg-[#0B0E17] px-4 py-2.5">
-                <div className="flex items-center gap-2 font-mono text-xs text-amber-400">
-                  <Gauge className="h-4 w-4" aria-hidden="true" />
-                  <span className="font-semibold">CH2 · BENCH DC POWER SUPPLY</span>
-                  <span className="text-zinc-500">· DAC {state.psu.dacOk ? 'OK' : 'ERR'}</span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    onSendCommand(state.psu.psuOutput ? 'SET_PSU_OUTPUT:OFF' : 'SET_PSU_OUTPUT:ON')
-                  }
-                  className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-4 font-mono text-xs font-bold transition-colors ${
-                    state.psu.psuOutput
-                      ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                      : 'border border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-blue-500'
-                  }`}
-                >
-                  <Power className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{state.psu.psuOutput ? 'OUTPUT ON' : 'OUTPUT OFF'}</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 divide-y divide-zinc-800/80 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-                <div className="p-5">
-                  <p className="font-mono text-[11px] text-zinc-400">TEGANGAN OUTPUT</p>
-                  <p className="mt-1.5 font-mono text-4xl font-bold text-cyan-400 tabular-nums">
-                    {state.psu.volt.toFixed(2)}
-                    <span className="ml-1 text-base font-normal text-cyan-400/70">V</span>
-                  </p>
-                  <p className="mt-1 font-mono text-[11px] text-zinc-500 tabular-nums">
-                    Set: {state.psu.setVolt.toFixed(2)} V
-                  </p>
-                </div>
-
-                <div className="p-5">
-                  <p className="font-mono text-[11px] text-zinc-400">ARUS BOOT / BEBAN</p>
-                  <p className="mt-1.5 font-mono text-4xl font-bold text-amber-400 tabular-nums">
-                    {state.psu.curr.toFixed(3)}
-                    <span className="ml-1 text-base font-normal text-amber-400/70">A</span>
-                  </p>
-                  <p className="mt-1 font-mono text-[11px] text-zinc-500 tabular-nums">
-                    Peak: {state.psu.peakCurr.toFixed(3)} A · OCP {state.psu.ocpThreshold.toFixed(1)} A
-                  </p>
-                </div>
-
-                <div className="p-5">
-                  <p className="font-mono text-[11px] text-zinc-400">DAYA &amp; MILLIAMPERE</p>
-                  <p className="mt-1.5 font-mono text-4xl font-bold text-zinc-100 tabular-nums">
-                    {Math.round(state.psu.curr * 1000)}
-                    <span className="ml-1 text-base font-normal text-zinc-400">mA</span>
-                  </p>
-                  <p className="mt-1 font-mono text-[11px] text-zinc-500 tabular-nums">
-                    Daya: {watt.toFixed(2)} W
-                  </p>
-                </div>
-              </div>
-
-              {/* Automatic HP Boot-Current Analyzer Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 bg-[#0B0E17] px-4 py-2.5 text-xs">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`font-mono font-semibold ${
-                      bootDiag.tone === 'danger'
-                        ? 'text-red-400'
-                        : bootDiag.tone === 'warn'
-                          ? 'text-amber-400'
-                          : bootDiag.tone === 'ok'
-                            ? 'text-emerald-400'
-                            : 'text-zinc-400'
-                    }`}
-                  >
-                    Analisa Boot: {bootDiag.label}
-                  </span>
-                  <span className="text-zinc-500">— {bootDiag.detail}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Live Boot-Current Curve */}
+          <div className="space-y-4 lg:col-span-8">
             <PowerCurveCanvas
               history={state.psu.history}
-              maxCurrentScale={Math.max(2.0, state.psu.ocpThreshold)}
+              maxCurrentScale={isMbrMode ? 5.0 : Math.max(2.0, state.psu.ocpThreshold)}
               maxVoltScale={Math.max(5.0, state.psu.setVolt + 1)}
-              emptyHint="Aktifkan Output PSU & tekan tombol power HP untuk memantau kurva arus boot mA."
+              emptyHint={
+                isMbrMode
+                  ? 'Grafik lonjakan arus short MBR akan tampil saat injeksi aktif.'
+                  : 'Aktifkan Output PSU & tekan power HP untuk memantau kurva arus boot mA.'
+              }
             />
+            <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs dark:border-zinc-800 dark:bg-[#111114]">
+              <span className="font-semibold text-zinc-800 dark:text-zinc-200">
+                Analisa Arus Booting HP:{' '}
+              </span>
+              <span className="text-zinc-600 dark:text-zinc-400">{bootDiag.detail}</span>
+            </div>
           </div>
 
-          {/* Right Bench Controls */}
+          {/* Right Controls: Rail Presets + Mode-Specific Controls */}
           <div className="space-y-4 lg:col-span-4">
             <div className="rounded-xl border border-zinc-200 bg-white p-5 space-y-4 dark:border-zinc-800 dark:bg-[#111114]">
               <h3 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                Preset Jalur Tegangan HP
+                {isMbrMode ? 'Preset Tegangan Jalur Short HP' : 'Preset Jalur Tegangan HP'}
               </h3>
               <div className="grid grid-cols-2 gap-2">
-                {PSU_RAIL_PRESETS.map((preset) => {
+                {activePresets.map((preset) => {
                   const active = Math.abs(state.psu.setVolt - preset.v) < 0.05;
                   return (
                     <button
@@ -559,7 +601,9 @@ export function HpAnalyzerSubViews({
                       }}
                       className={`flex min-h-11 flex-col items-start justify-center rounded-lg border px-3 py-1.5 text-left transition-colors ${
                         active
-                          ? 'border-blue-600 bg-blue-600 text-white'
+                          ? isMbrMode
+                            ? 'border-red-600 bg-red-600 text-white'
+                            : 'border-blue-600 bg-blue-600 text-white'
                           : 'border-zinc-200 bg-[#FAFAFA] text-zinc-800 hover:border-blue-600 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-200'
                       }`}
                     >
@@ -568,7 +612,7 @@ export function HpAnalyzerSubViews({
                       </span>
                       <span
                         className={`text-[10px] ${
-                          active ? 'text-blue-100' : 'text-zinc-500 dark:text-zinc-400'
+                          active ? 'text-white/80' : 'text-zinc-500 dark:text-zinc-400'
                         }`}
                       >
                         {preset.tag}
@@ -606,35 +650,91 @@ export function HpAnalyzerSubViews({
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                    Batas Proteksi OCP (0.5 – 10.0 A)
-                  </label>
-                  <div className="mt-1.5 flex gap-2">
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="0.5"
-                      max="10"
-                      value={ocpInput}
-                      onChange={(e) => setOcpInput(e.target.value)}
-                      className="w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-sm tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const val = Math.min(10, Math.max(0.5, Number(ocpInput) || 3.0));
-                        onSendCommand(`SET_OCP:${val.toFixed(1)}`);
-                      }}
-                      className="min-h-10 shrink-0 rounded-lg border border-zinc-200 px-3.5 text-xs font-semibold text-zinc-800 hover:border-blue-600 dark:border-zinc-800 dark:text-zinc-200"
-                    >
-                      Set A
-                    </button>
+                {!isMbrMode ? (
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                      Batas Proteksi OCP (0.5 – 10.0 A)
+                    </label>
+                    <div className="mt-1.5 flex gap-2">
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0.5"
+                        max="10"
+                        value={ocpInput}
+                        onChange={(e) => setOcpInput(e.target.value)}
+                        className="w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-sm tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const val = Math.min(10, Math.max(0.5, Number(ocpInput) || 3.0));
+                          onSendCommand(`SET_OCP:${val.toFixed(1)}`);
+                        }}
+                        className="min-h-10 shrink-0 rounded-lg border border-zinc-200 px-3.5 text-xs font-semibold text-zinc-800 hover:border-blue-600 dark:border-zinc-800 dark:text-zinc-200"
+                      >
+                        Set A
+                      </button>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div>
+                      <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                        Pola Injeksi MBR
+                      </p>
+                      <div className="mt-1.5 grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onSendCommand('PWM_OFF')}
+                          className={`min-h-9 rounded-lg border text-xs font-semibold ${
+                            !state.psu.pwmEnabled
+                              ? 'border-blue-600 bg-blue-600 text-white'
+                              : 'border-zinc-200 text-zinc-700 dark:border-zinc-800 dark:text-zinc-300'
+                          }`}
+                        >
+                          DC Kontinu
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSendCommand('PWM_ON')}
+                          className={`min-h-9 rounded-lg border text-xs font-semibold ${
+                            state.psu.pwmEnabled
+                              ? 'border-blue-600 bg-blue-600 text-white'
+                              : 'border-zinc-200 text-zinc-700 dark:border-zinc-800 dark:text-zinc-300'
+                          }`}
+                        >
+                          Pulse Denyut
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                        Durasi Denyut PWM (ms)
+                      </p>
+                      <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+                        {PWM_DURATIONS.map((ms) => (
+                          <button
+                            key={ms}
+                            type="button"
+                            onClick={() => onSendCommand(`SET_PWM_DUR:${ms}`)}
+                            className={`min-h-8 rounded-lg border font-mono text-[11px] tabular-nums ${
+                              state.psu.pwmDur === ms
+                                ? 'border-blue-600 bg-blue-600/10 font-bold text-blue-700 dark:border-blue-400 dark:text-blue-300'
+                                : 'border-zinc-200 text-zinc-700 dark:border-zinc-800 dark:text-zinc-300'
+                            }`}
+                          >
+                            {ms}ms
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              <div className="grid grid-cols-2 gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+              <div className="grid grid-cols-3 gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
                 <button
                   type="button"
                   onClick={() => onSendCommand('REC_FAST:PSU:10')}
@@ -651,17 +751,10 @@ export function HpAnalyzerSubViews({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onSendCommand('OCP_ON')}
-                  className="min-h-9 rounded-lg border border-zinc-200 text-xs font-medium text-zinc-800 hover:border-blue-600 dark:border-zinc-800 dark:text-zinc-200"
-                >
-                  OCP Aktif
-                </button>
-                <button
-                  type="button"
                   onClick={() => onSendCommand('CAL_DAC_AUTO')}
                   className="min-h-9 rounded-lg border border-zinc-200 text-xs font-medium text-zinc-800 hover:border-blue-600 dark:border-zinc-800 dark:text-zinc-200"
                 >
-                  Auto Cal DAC
+                  Cal DAC
                 </button>
               </div>
             </div>
@@ -672,184 +765,13 @@ export function HpAnalyzerSubViews({
   }
 
   // =========================================================================
-  // 3. MBR INJECT (SHORT KILLER WORKSTATION)
+  // 3. UNIFIED MULTIMETER PROBE (VOLT + DIODE + OHM + NTC TEMP IN 1 MENU)
   // =========================================================================
-  if (activeMenu === 'mbr') {
-    return (
-      <div className="space-y-5">
-        <div className="flex items-start gap-3 rounded-xl border border-amber-400/70 bg-amber-50 px-4 py-3 text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <p className="text-xs leading-relaxed">
-            <strong>Mode MBR Short Killer (OCP OFF):</strong> Cocokkan tegangan dengan spesifikasi jalur
-            (contoh <strong>1.0V</strong> untuk CPU/VDD, <strong>1.8V</strong> untuk VIO/PMIC,{' '}
-            <strong>4.0–4.2V</strong> untuk VPH_PWR/VBAT). Gunakan rosin/thermal cam untuk menemukan
-            kapasitor short yang memanas.
-          </p>
-        </div>
+  if (activeMenu === 'multimeter') {
+    const mode = state.probe.activeMode;
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="space-y-5 lg:col-span-8">
-            <div className="overflow-hidden rounded-xl border border-zinc-800 bg-[#07090E] text-zinc-100">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 bg-[#0B0E17] px-4 py-2.5">
-                <div className="flex items-center gap-2 font-mono text-xs text-red-400">
-                  <Zap className="h-4 w-4" aria-hidden="true" />
-                  <span className="font-semibold">CH2 · MBR SHORT KILLER INJECTOR</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onSendCommand(state.psu.mbrOutput ? 'SET_MBR_OUTPUT:OFF' : 'SET_MBR_OUTPUT:ON')
-                  }
-                  className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-4 font-mono text-xs font-bold transition-colors ${
-                    state.psu.mbrOutput
-                      ? 'bg-red-600 text-white hover:bg-red-700'
-                      : 'bg-blue-600 text-white hover:bg-blue-700'
-                  }`}
-                >
-                  <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{state.psu.mbrOutput ? 'STOP INJEKSI' : 'MULAI INJEKSI'}</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 divide-x divide-zinc-800/80">
-                <div className="p-5">
-                  <p className="font-mono text-[11px] text-zinc-400">TEGANGAN INJEKSI</p>
-                  <p className="mt-1.5 font-mono text-4xl font-bold text-cyan-400 tabular-nums">
-                    {state.psu.volt.toFixed(2)}
-                    <span className="ml-1 text-base font-normal text-cyan-400/70">V</span>
-                  </p>
-                  <p className="mt-1 font-mono text-[11px] text-zinc-500">
-                    Target Jalur: {state.psu.setVolt.toFixed(2)} V
-                  </p>
-                </div>
-                <div className="p-5">
-                  <p className="font-mono text-[11px] text-zinc-400">TARIKAN ARUS SHORT</p>
-                  <p className="mt-1.5 font-mono text-4xl font-bold text-red-400 tabular-nums">
-                    {state.psu.curr.toFixed(3)}
-                    <span className="ml-1 text-base font-normal text-red-400/70">A</span>
-                  </p>
-                  <p className="mt-1 font-mono text-[11px] text-zinc-500">
-                    Pola: {state.psu.pwmEnabled ? `Pulse ${state.psu.pwmDur} ms` : 'DC Kontinu'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="border-t border-zinc-800 px-5 py-3">
-                <DmmBargraph value={state.psu.curr} max={5} unit="A" danger={state.psu.curr > 2.5} />
-              </div>
-            </div>
-
-            <PowerCurveCanvas
-              history={state.psu.history}
-              maxCurrentScale={5.0}
-              maxVoltScale={5.0}
-              emptyHint="Grafik lonjakan arus short MBR akan tampil saat injeksi aktif."
-            />
-          </div>
-
-          <div className="space-y-4 lg:col-span-4">
-            <div className="rounded-xl border border-zinc-200 bg-white p-5 space-y-4 dark:border-zinc-800 dark:bg-[#111114]">
-              <h3 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                Pilih Jalur Aman HP
-              </h3>
-              <div className="grid grid-cols-2 gap-2">
-                {MBR_RAIL_PRESETS.map((preset) => {
-                  const active = Math.abs(state.psu.setVolt - preset.v) < 0.05;
-                  return (
-                    <button
-                      key={preset.v}
-                      type="button"
-                      onClick={() => onSendCommand(`SET_PSU_VOLT:${preset.v.toFixed(2)}`)}
-                      className={`flex min-h-11 flex-col items-start justify-center rounded-lg border px-3 py-1.5 text-left transition-colors ${
-                        active
-                          ? 'border-red-600 bg-red-600 text-white'
-                          : 'border-zinc-200 bg-[#FAFAFA] text-zinc-800 hover:border-red-500 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-200'
-                      }`}
-                    >
-                      <span className="font-mono text-xs font-bold tabular-nums">
-                        {preset.v.toFixed(1)} V
-                      </span>
-                      <span
-                        className={`text-[10px] ${
-                          active ? 'text-red-100' : 'text-zinc-500 dark:text-zinc-400'
-                        }`}
-                      >
-                        {preset.tag}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
-                <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                  Mode Injeksi Output
-                </p>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onSendCommand('PWM_OFF')}
-                    className={`min-h-10 rounded-lg border text-xs font-semibold ${
-                      !state.psu.pwmEnabled
-                        ? 'border-blue-600 bg-blue-600 text-white'
-                        : 'border-zinc-200 text-zinc-700 dark:border-zinc-800 dark:text-zinc-300'
-                    }`}
-                  >
-                    DC Kontinu
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSendCommand('PWM_ON')}
-                    className={`min-h-10 rounded-lg border text-xs font-semibold ${
-                      state.psu.pwmEnabled
-                        ? 'border-blue-600 bg-blue-600 text-white'
-                        : 'border-zinc-200 text-zinc-700 dark:border-zinc-800 dark:text-zinc-300'
-                    }`}
-                  >
-                    Pulse Denyut
-                  </button>
-                </div>
-              </div>
-
-              <div className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
-                <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                  Durasi Denyut PWM (ms)
-                </p>
-                <div className="mt-2 grid grid-cols-4 gap-1.5">
-                  {PWM_DURATIONS.map((ms) => (
-                    <button
-                      key={ms}
-                      type="button"
-                      onClick={() => onSendCommand(`SET_PWM_DUR:${ms}`)}
-                      className={`min-h-9 rounded-lg border font-mono text-[11px] tabular-nums ${
-                        state.psu.pwmDur === ms
-                          ? 'border-blue-600 bg-blue-600/10 font-bold text-blue-700 dark:border-blue-400 dark:text-blue-300'
-                          : 'border-zinc-200 text-zinc-700 dark:border-zinc-800 dark:text-zinc-300'
-                      }`}
-                    >
-                      {ms}ms
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // =========================================================================
-  // 4–7. DIGITAL MULTIMETER BENCH CONSOLE (VOLT / DIODE / OHM / NTC TEMP)
-  // =========================================================================
-  if (
-    activeMenu === 'volt' ||
-    activeMenu === 'diode' ||
-    activeMenu === 'ohm' ||
-    activeMenu === 'temp'
-  ) {
     const meta = {
-      volt: {
+      VOLT: {
         code: 'DMM · DC VOLTMETER',
         title: 'Voltmeter DC Jalur PCB',
         icon: Activity,
@@ -863,7 +785,7 @@ export function HpAnalyzerSubViews({
         accentColor: 'text-emerald-400',
         formatStat: (n: number) => `${n.toFixed(2)} V`,
       },
-      diode: {
+      DIODE: {
         code: 'DMM · DIODE & CONTINUITY',
         title: 'Mode Dioda & Buzzer Short',
         icon: Radio,
@@ -877,7 +799,7 @@ export function HpAnalyzerSubViews({
         accentColor: state.probe.diodeState === 'SHORT' ? 'text-red-400' : 'text-amber-400',
         formatStat: (n: number) => `${n.toFixed(3)} V`,
       },
-      ohm: {
+      OHM: {
         code: 'DMM · SMD OHMMETER',
         title: 'Ohmmeter Resistor SMD',
         icon: SlidersHorizontal,
@@ -891,7 +813,7 @@ export function HpAnalyzerSubViews({
         accentColor: 'text-cyan-400',
         formatStat: (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(2)} kΩ` : `${n.toFixed(1)} Ω`),
       },
-      temp: {
+      TEMP: {
         code: 'NTC · PROBE SUHU 10K',
         title: 'Sensor Suhu IC & Board',
         icon: Thermometer,
@@ -905,7 +827,7 @@ export function HpAnalyzerSubViews({
         accentColor: 'text-orange-400',
         formatStat: (n: number) => `${n.toFixed(1)}°C`,
       },
-    }[activeMenu];
+    }[mode];
 
     const displayedValue = dmmHold && heldReading ? heldReading : meta.liveReading;
     const Icon = meta.icon;
@@ -915,7 +837,7 @@ export function HpAnalyzerSubViews({
       const entry: ProbeLogEntry = {
         id: `${Date.now()}`,
         point: pointName,
-        mode: activeMenu.toUpperCase(),
+        mode,
         value: displayedValue,
         time: new Date().toLocaleTimeString('id-ID', { hour12: false }),
       };
@@ -928,175 +850,154 @@ export function HpAnalyzerSubViews({
       ...probeLogs.map((l) => `[${l.time}] ${l.point} (${l.mode}): ${l.value}`),
     ].join('\n');
 
+    const handleToggleHold = () => {
+      if (dmmHold) {
+        setDmmHold(false);
+        setHeldReading(null);
+      } else {
+        setDmmHold(true);
+        setHeldReading(meta.liveReading);
+      }
+    };
+
+    const handleSelectDmmRange = (nextMode: ProbeSubMode) => {
+      setDmmHold(false);
+      setHeldReading(null);
+      onSwitchProbeMode(nextMode);
+    };
+
     return (
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="space-y-5 lg:col-span-7">
-          {/* Recessed Fluke / Uni-T Style Obsidian LCD Console */}
-          <div className="overflow-hidden rounded-xl border border-zinc-800 bg-[#07090E] text-zinc-100">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-[#0B0E17] px-4 py-2.5 font-mono text-xs">
-              <div className={`flex items-center gap-2 ${meta.accentColor}`}>
-                <Icon className="h-4 w-4" aria-hidden="true" />
-                <span className="font-semibold">{meta.code}</span>
-              </div>
-              <div className="flex items-center gap-3 text-zinc-400">
-                {dmmHold && <span className="font-bold text-amber-400">HOLD</span>}
-                <span>STATUS: {meta.status}</span>
-              </div>
-            </div>
+      <div className="space-y-5">
+        {/* Dedicated Realistic 3D Handheld Digital Multimeter (Fluke / Uni-T Style) */}
+        <DigitalMultimeter3D
+          state={state}
+          holdActive={dmmHold}
+          heldValue={heldReading}
+          beepEnabled={audioBeepEnabled}
+          onSelectMode={handleSelectDmmRange}
+          onToggleHold={handleToggleHold}
+          onResetMinMax={onResetProbeMinMax}
+          onZeroProbe={() => void onSendCommand('DIODE_OHM_ZERO')}
+          onToggleBeep={() => setAudioBeepEnabled((v) => !v)}
+        />
 
-            <div className="px-6 py-8">
-              <div className="flex flex-wrap items-baseline justify-between gap-4">
-                <p
-                  className={`font-mono text-5xl font-bold tracking-tight tabular-nums sm:text-6xl ${meta.accentColor}`}
-                >
-                  {displayedValue}
-                </p>
-                <div className="space-y-1 text-right font-mono text-xs text-zinc-400 tabular-nums">
-                  <div>
-                    MIN:{' '}
-                    <span className="text-zinc-200">
-                      {state.probe.minVal !== null ? meta.formatStat(state.probe.minVal) : '--'}
-                    </span>
-                  </div>
-                  <div>
-                    MAX:{' '}
-                    <span className="text-zinc-200">
-                      {state.probe.maxVal !== null ? meta.formatStat(state.probe.maxVal) : '--'}
-                    </span>
-                  </div>
-                  {activeMenu === 'diode' && state.probe.diodeOhm !== null && (
-                    <div>
-                      R: <span className="text-zinc-200">{state.probe.diodeOhm.toFixed(1)} Ω</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="mt-7">
-                <DmmBargraph
-                  value={meta.barVal}
-                  max={meta.barMax}
-                  unit={meta.barUnit}
-                  danger={meta.isDanger}
-                />
-              </div>
-            </div>
-
-            {/* Tactile DMM Function Buttons Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 bg-[#0B0E17] px-4 py-3">
-              <div className="flex flex-wrap items-center gap-2">
+        {/* Synced 4-in-1 Selector & Tactile Utility Bar */}
+        <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-3 dark:border-zinc-800 dark:bg-[#111114]">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(
+              [
+                { id: 'VOLT', label: 'DC Volt', unit: 'VDC', icon: Activity },
+                { id: 'DIODE', label: 'Diode / Short', unit: 'mV · Beep', icon: Radio },
+                { id: 'OHM', label: 'Ohmmeter', unit: 'Ω – MΩ', icon: SlidersHorizontal },
+                { id: 'TEMP', label: 'NTC Suhu', unit: '°C 10K', icon: Thermometer },
+              ] as const
+            ).map((opt) => {
+              const OptIcon = opt.icon;
+              const active = mode === opt.id;
+              return (
                 <button
+                  key={opt.id}
                   type="button"
-                  onClick={() => {
-                    if (dmmHold) {
-                      setDmmHold(false);
-                      setHeldReading(null);
-                    } else {
-                      setDmmHold(true);
-                      setHeldReading(meta.liveReading);
-                    }
-                  }}
-                  className={`min-h-9 rounded-lg border px-3 font-mono text-xs font-semibold transition-colors ${
-                    dmmHold
-                      ? 'border-amber-500 bg-amber-500 text-zinc-950'
-                      : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-blue-500'
+                  onClick={() => handleSelectDmmRange(opt.id)}
+                  className={`flex min-h-12 flex-col items-start justify-center rounded-xl border px-3.5 py-2 text-left transition-colors ${
+                    active
+                      ? 'border-blue-600 bg-blue-600 text-white'
+                      : 'border-zinc-200 bg-[#FAFAFA] text-zinc-800 hover:border-blue-600 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-200'
                   }`}
                 >
-                  HOLD
+                  <div className="flex items-center gap-1.5 text-xs font-semibold">
+                    <OptIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{opt.label}</span>
+                  </div>
+                  <span
+                    className={`mt-0.5 font-mono text-[10px] ${
+                      active ? 'text-blue-100' : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    {opt.unit}
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={onResetProbeMinMax}
-                  className="min-h-9 rounded-lg border border-zinc-700 bg-zinc-900 px-3 font-mono text-xs font-semibold text-zinc-200 hover:border-blue-500"
-                >
-                  RESET MIN/MAX
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSendCommand(meta.pollCmd)}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3 font-mono text-xs font-semibold text-white hover:bg-blue-700"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>BACA</span>
-                </button>
-                {activeMenu === 'diode' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onSendCommand('DIODE_OHM_ZERO')}
-                      className="min-h-9 rounded-lg border border-zinc-700 bg-zinc-900 px-3 font-mono text-xs font-semibold text-zinc-200 hover:border-blue-500"
-                    >
-                      ZERO PROBE
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAudioBeepEnabled((v) => !v)}
-                      className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 font-mono text-xs font-semibold ${
-                        audioBeepEnabled
-                          ? 'border-emerald-500 bg-emerald-500/20 text-emerald-300'
-                          : 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
-                      }`}
-                    >
-                      {audioBeepEnabled ? (
-                        <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      <span>BEEP PC</span>
-                    </button>
-                  </>
-                )}
-              </div>
+              );
+            })}
+          </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleToggleHold}
+                className={`min-h-9 rounded-lg border px-3 font-mono text-xs font-semibold transition-colors ${
+                  dmmHold
+                    ? 'border-amber-500 bg-amber-500 text-zinc-950'
+                    : 'border-zinc-200 text-zinc-800 hover:border-blue-600 dark:border-zinc-800 dark:text-zinc-200'
+                }`}
+              >
+                HOLD
+              </button>
+              <button
+                type="button"
+                onClick={onResetProbeMinMax}
+                className="min-h-9 rounded-lg border border-zinc-200 px-3 font-mono text-xs font-semibold text-zinc-800 hover:border-blue-600 dark:border-zinc-800 dark:text-zinc-200"
+              >
+                RESET MIN/MAX
+              </button>
+              <button
+                type="button"
+                onClick={() => onSendCommand(meta.pollCmd)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3 font-mono text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>BACA</span>
+              </button>
+              {mode === 'DIODE' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onSendCommand('DIODE_OHM_ZERO')}
+                    className="min-h-9 rounded-lg border border-zinc-200 px-3 font-mono text-xs font-semibold text-zinc-800 hover:border-blue-600 dark:border-zinc-800 dark:text-zinc-200"
+                  >
+                    ZERO PROBE
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAudioBeepEnabled((v) => !v)}
+                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 font-mono text-xs font-semibold ${
+                      audioBeepEnabled
+                        ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        : 'border-zinc-200 text-zinc-600 dark:border-zinc-800 dark:text-zinc-400'
+                    }`}
+                  >
+                    {audioBeepEnabled ? (
+                      <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>BEEP PC</span>
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3 font-mono text-xs">
+              <span className="font-bold text-zinc-900 tabular-nums dark:text-zinc-100">
+                <Icon className="mr-1 inline h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                {displayedValue}
+              </span>
               <button
                 type="button"
                 onClick={() => handleCopy('dmm-val', `${meta.title}: ${displayedValue}`)}
-                className="inline-flex min-h-9 items-center gap-1.5 font-mono text-xs text-cyan-400 hover:underline"
+                className="inline-flex min-h-8 items-center gap-1 text-blue-600 hover:underline dark:text-blue-400"
               >
                 {copiedKey === 'dmm-val' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 <span>{copiedKey === 'dmm-val' ? 'Tersalin' : 'Salin'}</span>
               </button>
             </div>
           </div>
-
-          {/* Quick DMM Range Selector Strip */}
-          <div className="grid grid-cols-4 gap-2">
-            {(
-              [
-                { id: 'volt', label: 'DC Volt', icon: Activity },
-                { id: 'diode', label: 'Diode / Short', icon: Radio },
-                { id: 'ohm', label: 'Ohmmeter', icon: SlidersHorizontal },
-                { id: 'temp', label: 'NTC Temp', icon: Thermometer },
-              ] as const
-            ).map((mode) => {
-              const ModeIcon = mode.icon;
-              const active = activeMenu === mode.id;
-              return (
-                <button
-                  key={mode.id}
-                  type="button"
-                  onClick={() => {
-                    setDmmHold(false);
-                    setHeldReading(null);
-                    onSelectMenu(mode.id);
-                  }}
-                  className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors ${
-                    active
-                      ? 'border-blue-600 bg-blue-600 text-white'
-                      : 'border-zinc-200 bg-white text-zinc-700 hover:border-blue-600 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-200'
-                  }`}
-                >
-                  <ModeIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{mode.label}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
 
-        {/* Right: Pin Measurement Logger + Standard HP Reference Table */}
-        <div className="space-y-5 lg:col-span-5">
-          {/* PCB Pin Logger */}
+        {/* Bottom 2-Column Practical Bench Strip: Pin Logger + HP Diode Reference */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+
           <div className="rounded-xl border border-zinc-200 bg-white p-5 space-y-3.5 dark:border-zinc-800 dark:bg-[#111114]">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-sm font-semibold text-zinc-950 dark:text-zinc-50">
@@ -1172,7 +1073,6 @@ export function HpAnalyzerSubViews({
             )}
           </div>
 
-          {/* Standard HP Motherboard Reference Table */}
           <div className="rounded-xl border border-zinc-200 bg-white p-5 space-y-3 dark:border-zinc-800 dark:bg-[#111114]">
             <h3 className="font-display text-sm font-semibold text-zinc-950 dark:text-zinc-50">
               Referensi Nilai Dioda Jalur HP
@@ -1197,7 +1097,7 @@ export function HpAnalyzerSubViews({
   }
 
   // =========================================================================
-  // 8. OSCILLOSCOPE (DSO INA3221 CH3)
+  // 4. OSCILLOSCOPE (DSO INA3221 CH3)
   // =========================================================================
   if (activeMenu === 'osc') {
     const samples = state.osc.samples;
@@ -1208,136 +1108,134 @@ export function HpAnalyzerSubViews({
 
     return (
       <div className="space-y-5">
+        <SpecialtyInstrument3D mode="osc" state={state} onAction={(cmd) => void onSendCommand(cmd)} />
+
         <div className="rounded-xl border border-zinc-200 bg-white p-5 space-y-4 dark:border-zinc-800 dark:bg-[#111114]">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <Waves className="h-5 w-5 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
-              <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-                Digital Oscilloscope (INA3221 CH3)
-              </h2>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onSendCommand(state.osc.running ? 'OSC_OFF' : 'OSC_ON')}
-                className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white ${
-                  state.osc.running
-                    ? 'bg-red-600 hover:bg-red-700'
-                    : 'bg-blue-600 hover:bg-blue-700'
-                }`}
-              >
-                {state.osc.running ? (
-                  <>
-                    <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Stop</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Mulai Stream</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => onSendCommand('OSC_FREEZE')}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs font-semibold text-zinc-800 hover:border-blue-600 dark:border-zinc-800 dark:text-zinc-200"
-              >
-                <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Freeze</span>
-              </button>
-              <button
-                type="button"
-                onClick={onClearOsc}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs font-semibold text-zinc-800 hover:border-zinc-400 dark:border-zinc-800 dark:text-zinc-200"
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Bersihkan</span>
-              </button>
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Waves className="h-5 w-5 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+            <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+              Digital Oscilloscope (INA3221 CH3)
+            </h2>
           </div>
 
-          <DsoScopeCanvas
-            samples={samples}
-            sampleUs={state.osc.sampleUs}
-            triggerV={oscTriggerV}
-          />
-
-          <div className="grid grid-cols-2 gap-4 border-y border-zinc-200 py-4 font-mono sm:grid-cols-5 dark:border-zinc-800">
-            <div>
-              <p className="text-[11px] text-zinc-500">TERAKHIR</p>
-              <p className="mt-1 text-lg font-bold text-cyan-600 tabular-nums dark:text-cyan-400">
-                {state.osc.lastVolt.toFixed(3)} V
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] text-zinc-500">VMIN</p>
-              <p className="mt-1 text-lg font-semibold text-zinc-900 tabular-nums dark:text-zinc-100">
-                {vMin.toFixed(3)} V
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] text-zinc-500">VMAX</p>
-              <p className="mt-1 text-lg font-semibold text-zinc-900 tabular-nums dark:text-zinc-100">
-                {vMax.toFixed(3)} V
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] text-zinc-500">VPP (RIPPLE)</p>
-              <p className="mt-1 text-lg font-semibold text-amber-600 tabular-nums dark:text-amber-400">
-                {vpp.toFixed(3)} V
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] text-zinc-500">VAVG</p>
-              <p className="mt-1 text-lg font-semibold text-zinc-900 tabular-nums dark:text-zinc-100">
-                {vAvg.toFixed(3)} V
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-                Timebase:
-              </span>
-              {OSC_INTERVALS.map((us) => (
-                <button
-                  key={us}
-                  type="button"
-                  onClick={() => onSendCommand(`OSC_INTERVAL_US:${us}`)}
-                  className={`min-h-8 rounded-lg border px-2.5 font-mono text-xs tabular-nums ${
-                    state.osc.sampleUs === us
-                      ? 'border-blue-600 bg-blue-600 text-white'
-                      : 'border-zinc-200 text-zinc-700 hover:border-blue-600 dark:border-zinc-800 dark:text-zinc-300'
-                  }`}
-                >
-                  {(us / 1000).toFixed(0)} ms
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-3 text-xs">
-              <span className="font-mono text-zinc-500">Trigger: {oscTriggerV.toFixed(1)}V</span>
-              <input
-                type="range"
-                min="0.2"
-                max="5.0"
-                step="0.2"
-                value={oscTriggerV}
-                onChange={(e) => setOscTriggerV(Number(e.target.value))}
-                className="w-32 accent-amber-500"
-              />
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onSendCommand(state.osc.running ? 'OSC_OFF' : 'OSC_ON')}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white ${
+                state.osc.running
+                  ? 'bg-red-600 hover:bg-red-700'
+                  : 'bg-blue-600 hover:bg-blue-700'
+              }`}
+            >
+              {state.osc.running ? (
+                <>
+                  <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Stop</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Mulai Stream</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => onSendCommand('OSC_FREEZE')}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs font-semibold text-zinc-800 hover:border-blue-600 dark:border-zinc-800 dark:text-zinc-200"
+            >
+              <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Freeze</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClearOsc}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs font-semibold text-zinc-800 hover:border-zinc-400 dark:border-zinc-800 dark:text-zinc-200"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Bersihkan</span>
+            </button>
           </div>
         </div>
+
+        <DsoScopeCanvas samples={samples} sampleUs={state.osc.sampleUs} triggerV={oscTriggerV} />
+
+        <div className="grid grid-cols-2 gap-4 border-y border-zinc-200 py-4 font-mono sm:grid-cols-5 dark:border-zinc-800">
+          <div>
+            <p className="text-[11px] text-zinc-500">TERAKHIR</p>
+            <p className="mt-1 text-lg font-bold text-cyan-600 tabular-nums dark:text-cyan-400">
+              {state.osc.lastVolt.toFixed(3)} V
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] text-zinc-500">VMIN</p>
+            <p className="mt-1 text-lg font-semibold text-zinc-900 tabular-nums dark:text-zinc-100">
+              {vMin.toFixed(3)} V
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] text-zinc-500">VMAX</p>
+            <p className="mt-1 text-lg font-semibold text-zinc-900 tabular-nums dark:text-zinc-100">
+              {vMax.toFixed(3)} V
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] text-zinc-500">VPP (RIPPLE)</p>
+            <p className="mt-1 text-lg font-semibold text-amber-600 tabular-nums dark:text-amber-400">
+              {vpp.toFixed(3)} V
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] text-zinc-500">VAVG</p>
+            <p className="mt-1 text-lg font-semibold text-zinc-900 tabular-nums dark:text-zinc-100">
+              {vAvg.toFixed(3)} V
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+              Timebase:
+            </span>
+            {OSC_INTERVALS.map((us) => (
+              <button
+                key={us}
+                type="button"
+                onClick={() => onSendCommand(`OSC_INTERVAL_US:${us}`)}
+                className={`min-h-8 rounded-lg border px-2.5 font-mono text-xs tabular-nums ${
+                  state.osc.sampleUs === us
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : 'border-zinc-200 text-zinc-700 hover:border-blue-600 dark:border-zinc-800 dark:text-zinc-300'
+                }`}
+              >
+                {(us / 1000).toFixed(0)} ms
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-3 text-xs">
+            <span className="font-mono text-zinc-500">Trigger: {oscTriggerV.toFixed(1)}V</span>
+            <input
+              type="range"
+              min="0.2"
+              max="5.0"
+              step="0.2"
+              value={oscTriggerV}
+              onChange={(e) => setOscTriggerV(Number(e.target.value))}
+              className="w-32 accent-amber-500"
+            />
+          </div>
+        </div>
+      </div>
       </div>
     );
   }
 
   // =========================================================================
-  // 9. SOLDER C210 (AIXUN / SUGON MICRO-SOLDERING STATION)
+  // 5. SOLDER C210 (MICRO-SOLDERING STATION)
   // =========================================================================
   if (activeMenu === 'solder') {
     const tempTone =
@@ -1348,8 +1246,11 @@ export function HpAnalyzerSubViews({
           : 'text-orange-400';
 
     return (
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="space-y-5 lg:col-span-8">
+      <div className="space-y-5">
+        <SpecialtyInstrument3D mode="solder" state={state} onAction={(cmd) => void onSendCommand(cmd)} />
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="space-y-5 lg:col-span-8">
           <div className="overflow-hidden rounded-xl border border-zinc-800 bg-[#07090E] text-zinc-100">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 bg-[#0B0E17] px-4 py-2.5 font-mono text-xs">
               <div className="flex items-center gap-2 text-orange-400">
@@ -1539,11 +1440,12 @@ export function HpAnalyzerSubViews({
           </div>
         </div>
       </div>
+      </div>
     );
   }
 
   // =========================================================================
-  // 10. RFFE SCANNER (IPHONE RF BUS MATRIX)
+  // 6. RFFE SCANNER (IPHONE RF BUS MATRIX)
   // =========================================================================
   if (activeMenu === 'rffe') {
     const aliveList = state.rffe.results.filter((r) => r.alive);
@@ -1637,7 +1539,7 @@ export function HpAnalyzerSubViews({
   }
 
   // =========================================================================
-  // 11. UART2 BOOT LOG (QUALCOMM / MEDIATEK)
+  // 7. UART2 BOOT LOG (QUALCOMM / MEDIATEK)
   // =========================================================================
   if (activeMenu === 'uart') {
     const query = uartFilter.trim().toLowerCase();
@@ -1750,7 +1652,7 @@ export function HpAnalyzerSubViews({
   }
 
   // =========================================================================
-  // 12. SPEAKER & EARPIECE TESTER
+  // 8. SPEAKER & EARPIECE TESTER
   // =========================================================================
   if (activeMenu === 'speaker') {
     return (
@@ -1857,7 +1759,7 @@ export function HpAnalyzerSubViews({
   }
 
   // =========================================================================
-  // 13. PENGATURAN ALAT (HARDWARE, KALIBRASI & RAW SERIAL CONSOLE)
+  // 9. PENGATURAN ALAT (HARDWARE, KALIBRASI & RAW SERIAL CONSOLE)
   // =========================================================================
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

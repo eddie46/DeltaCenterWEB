@@ -7,18 +7,15 @@ import {
   Plug,
   PlugZap,
   Radar,
-  Radio,
   Settings,
-  SlidersHorizontal,
   Terminal,
-  Thermometer,
   Usb,
   Volume2,
   Waves,
-  Zap,
 } from 'lucide-react';
 import type { WaveMenuId, WaveTelemetryState } from '../lib/waveIdSerial';
 import { classifyBootCurrent } from './HpBenchCharts';
+import { WaveIdBench3D } from './WaveIdBench3D';
 
 interface HpAnalyzerBerandaProps {
   state: WaveTelemetryState;
@@ -36,7 +33,6 @@ export interface WaveMenuDefinition {
   label: string;
   shortLabel: string;
   channelCode: string;
-  rack: 'power' | 'meter' | 'rework';
   subtitle: string;
   icon: typeof Usb;
   command: string;
@@ -49,85 +45,37 @@ export const WAVE_MENUS: WaveMenuDefinition[] = [
     label: 'USB Doctor',
     shortLabel: 'USB',
     channelCode: 'CH1 · VBUS',
-    rack: 'power',
-    subtitle: 'Monitor VBUS, kurva arus, D+/D-, QC/PD & mAh',
+    subtitle: 'VBUS, kurva arus, D+/D-, QC/PD & mAh',
     icon: Usb,
     command: 'SET_MODE_USB',
     accentText: 'text-cyan-600 dark:text-cyan-400',
   },
   {
-    id: 'psu',
-    label: 'PSU Monitor',
-    shortLabel: 'PSU',
-    channelCode: 'CH2 · DC OUT',
-    rack: 'power',
-    subtitle: 'Power supply 1.25–30V, kurva boot & OCP',
+    id: 'psu-mbr',
+    label: 'PSU & MBR',
+    shortLabel: 'PSU/MBR',
+    channelCode: 'CH2 · DC/SHORT',
+    subtitle: 'Power supply 1.25–30V, OCP & MBR short killer',
     icon: Gauge,
     command: 'SET_MODE_PSU',
     accentText: 'text-amber-600 dark:text-amber-400',
   },
   {
-    id: 'mbr',
-    label: 'MBR Inject',
-    shortLabel: 'MBR',
-    channelCode: 'CH2 · SHORT',
-    rack: 'power',
-    subtitle: 'Short killer DC kontinu & denyut PWM',
-    icon: Zap,
-    command: 'OCP_OFF',
-    accentText: 'text-red-600 dark:text-red-400',
-  },
-  {
-    id: 'volt',
-    label: 'Voltmeter',
-    shortLabel: 'Volt',
-    channelCode: 'DMM · VDC',
-    rack: 'meter',
-    subtitle: 'Ukur tegangan kerja jalur PCB presisi',
+    id: 'multimeter',
+    label: 'Multimeter Probe',
+    shortLabel: 'Probe DMM',
+    channelCode: 'DMM · V/D/Ω/°C',
+    subtitle: 'Voltmeter, Diode & Beep, Ohm SMD & NTC Suhu',
     icon: Activity,
     command: 'SET_PROBE_VOLT',
     accentText: 'text-emerald-600 dark:text-emerald-400',
-  },
-  {
-    id: 'diode',
-    label: 'Diode & Beep',
-    shortLabel: 'Diode',
-    channelCode: 'DMM · mV/Ω',
-    rack: 'meter',
-    subtitle: 'Nilai dioda pin IC, continuity short & beep',
-    icon: Radio,
-    command: 'SET_PROBE_DIODE',
-    accentText: 'text-amber-600 dark:text-amber-400',
-  },
-  {
-    id: 'ohm',
-    label: 'Ohmmeter',
-    shortLabel: 'Ohm',
-    channelCode: 'DMM · RES',
-    rack: 'meter',
-    subtitle: 'Ukur resistor SMD 0 Ω – 2.1 MΩ',
-    icon: SlidersHorizontal,
-    command: 'SET_PROBE_OHM',
-    accentText: 'text-cyan-600 dark:text-cyan-400',
-  },
-  {
-    id: 'temp',
-    label: 'NTC Temp',
-    shortLabel: 'Suhu',
-    channelCode: 'NTC · 10K',
-    rack: 'meter',
-    subtitle: 'Probe suhu permukaan IC & board (-40–500°C)',
-    icon: Thermometer,
-    command: 'SET_PROBE_TEMP',
-    accentText: 'text-orange-600 dark:text-orange-400',
   },
   {
     id: 'osc',
     label: 'Oscilloscope',
     shortLabel: 'OSC',
     channelCode: 'DSO · CH3',
-    rack: 'meter',
-    subtitle: 'Sinyal & ripple tegangan INA3221 CH3',
+    subtitle: 'Grafik sinyal & ripple INA3221 CH3',
     icon: Waves,
     command: 'OSC_ON',
     accentText: 'text-cyan-600 dark:text-cyan-400',
@@ -137,8 +85,7 @@ export const WAVE_MENUS: WaveMenuDefinition[] = [
     label: 'Solder C210',
     shortLabel: 'Solder',
     channelCode: 'PID · 12V',
-    rack: 'rework',
-    subtitle: 'Kontrol suhu mikro-solder, boost & standby',
+    subtitle: 'Kontrol suhu C210, memori CH1–CH3 & boost',
     icon: Flame,
     command: 'SET_MODE_SOLDER',
     accentText: 'text-orange-600 dark:text-orange-400',
@@ -148,8 +95,7 @@ export const WAVE_MENUS: WaveMenuDefinition[] = [
     label: 'RFFE Scanner',
     shortLabel: 'RFFE',
     channelCode: 'MIPI · 0x1-F',
-    rack: 'rework',
-    subtitle: 'Pindai IC sinyal RF & baseband iPhone',
+    subtitle: 'Pindai bus IC sinyal RF & baseband iPhone',
     icon: Radar,
     command: 'SET_MODE_RFFE',
     accentText: 'text-blue-600 dark:text-blue-400',
@@ -159,7 +105,6 @@ export const WAVE_MENUS: WaveMenuDefinition[] = [
     label: 'UART2 Log',
     shortLabel: 'UART2',
     channelCode: 'TX/RX · LOG',
-    rack: 'rework',
     subtitle: 'Boot log serial Qualcomm & MediaTek',
     icon: Terminal,
     command: 'UART2_ON',
@@ -170,7 +115,6 @@ export const WAVE_MENUS: WaveMenuDefinition[] = [
     label: 'Speaker Tester',
     shortLabel: 'Speaker',
     channelCode: 'AF · TONE',
-    rack: 'rework',
     subtitle: 'Generator nada uji buzzer & earpiece HP',
     icon: Volume2,
     command: 'SET_MODE_SPK_TESTER',
@@ -181,7 +125,6 @@ export const WAVE_MENUS: WaveMenuDefinition[] = [
     label: 'Pengaturan Alat',
     shortLabel: 'Setting',
     channelCode: 'SYS · NVS',
-    rack: 'rework',
     subtitle: 'Sensor I2C, Fan, Audio, WiFi & Kalibrasi',
     icon: Settings,
     command: 'GET_ALL_SETTINGS',
@@ -189,50 +132,25 @@ export const WAVE_MENUS: WaveMenuDefinition[] = [
   },
 ];
 
-const BENCH_RACKS = [
-  {
-    id: 'power' as const,
-    title: '01. Daya, Pengisian & Injeksi Short',
-    gridClass: 'grid-cols-1 sm:grid-cols-3',
-  },
-  {
-    id: 'meter' as const,
-    title: '02. Multimeter Probe & Oscilloscope',
-    gridClass: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5',
-  },
-  {
-    id: 'rework' as const,
-    title: '03. Rework C210, Bus RF/UART & Sistem',
-    gridClass: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5',
-  },
-];
-
 function getMenuLiveMeta(id: Exclude<WaveMenuId, 'beranda'>, s: WaveTelemetryState): string {
   switch (id) {
     case 'usb':
-      return `${s.usb.volt.toFixed(2)}V · ${s.usb.curr.toFixed(3)}A`;
-    case 'psu':
-      return s.psu.ocpTripped
-        ? 'OCP TRIPPED'
-        : `${s.psu.volt.toFixed(2)}V · ${s.psu.curr.toFixed(3)}A`;
-    case 'mbr':
-      return s.psu.pwmEnabled
-        ? `Pulse ${s.psu.pwmDur}ms`
-        : s.psu.mbrOutput
-          ? `Inject ${s.psu.curr.toFixed(2)}A`
-          : `Set ${s.psu.setVolt.toFixed(1)}V`;
-    case 'volt':
-      return s.probe.voltDisplay;
-    case 'diode':
-      return s.probe.diodeState === 'SHORT' ? 'SHORT 0mV' : s.probe.diodeDisplay;
-    case 'ohm':
-      return s.probe.ohmDisplay;
-    case 'temp':
-      return s.probe.tempDisplay;
+      return `${s.usb.volt.toFixed(2)}V · ${s.usb.curr.toFixed(3)}A · ${s.usb.charge}`;
+    case 'psu-mbr':
+      if (s.psu.ocpTripped) return 'OCP TRIPPED';
+      return s.psu.ocpEnabled
+        ? `PSU ${s.psu.volt.toFixed(2)}V · ${s.psu.curr.toFixed(3)}A`
+        : `MBR ${s.psu.setVolt.toFixed(1)}V · ${s.psu.pwmEnabled ? `Pulse ${s.psu.pwmDur}ms` : 'DC'}`;
+    case 'multimeter':
+      if (s.probe.activeMode === 'VOLT') return `VOLT · ${s.probe.voltDisplay}`;
+      if (s.probe.activeMode === 'DIODE')
+        return `DIODE · ${s.probe.diodeState === 'SHORT' ? 'SHORT' : s.probe.diodeDisplay}`;
+      if (s.probe.activeMode === 'OHM') return `OHM · ${s.probe.ohmDisplay}`;
+      return `SUHU · ${s.probe.tempDisplay}`;
     case 'osc':
-      return s.osc.running ? `${s.osc.lastVolt.toFixed(2)}V Live` : 'CH3 Standby';
+      return s.osc.running ? `${s.osc.lastVolt.toFixed(2)}V Live` : 'INA3221 CH3';
     case 'solder':
-      return `${s.solder.tempC}°C / ${s.solder.setTempC}°C`;
+      return `${s.solder.tempC}°C / ${s.solder.setTempC}°C · ${s.solder.state}`;
     case 'rffe': {
       const alive = s.rffe.results.filter((r) => r.alive).length;
       return s.rffe.lastScanAt ? `${alive}/15 IC Alive` : 'USID 0x1–0xF';
@@ -240,7 +158,7 @@ function getMenuLiveMeta(id: Exclude<WaveMenuId, 'beranda'>, s: WaveTelemetrySta
     case 'uart':
       return s.uart.enabled ? `${s.uart.baud} bps` : '115200 / 921600';
     case 'speaker':
-      return '440Hz – 3kHz';
+      return '250 Hz – 3 kHz';
     case 'setting':
       return s.fwVersion !== '-' ? `FW ${s.fwVersion}` : 'WaveID V3';
   }
@@ -259,7 +177,7 @@ export function HpAnalyzerBeranda({
   const psuBootStatus = classifyBootCurrent(state.psu.curr, state.psu.ocpTripped);
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-6">
       {/* Compact Header & Hardware USB Controls */}
       <div className="flex flex-col gap-3 border-b border-zinc-200 pb-4 sm:flex-row sm:items-end sm:justify-between dark:border-zinc-800">
         <div>
@@ -276,7 +194,7 @@ export function HpAnalyzerBeranda({
             <span>Meja Kerja Teknisi HP · WaveID / R-Phone V3</span>
           </div>
           <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-zinc-950 sm:text-3xl dark:text-zinc-50">
-            Konsol Analisa &amp; Diagnosa HP
+            Workstation Analisa HP 3D
           </h1>
         </div>
 
@@ -328,90 +246,59 @@ export function HpAnalyzerBeranda({
         </p>
       )}
 
-      {/* Recessed Obsidian Bench Instrument LCD Display Panel */}
+      {/* Interactive 3D Hardware Model of WaveID / R-Phone V3 Workstation */}
+      <WaveIdBench3D state={state} activeMenu="beranda" onSelectMenu={onSelectMenu} />
+
+      {/* Compact Live 4-Channel Bench Telemetry Strip */}
       <div className="overflow-hidden rounded-xl border border-zinc-800 bg-[#07090E] text-zinc-100">
-        <div className="grid grid-cols-1 divide-y divide-zinc-800/90 sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
-          {/* CH1 USB */}
+        <div className="grid grid-cols-2 divide-y divide-zinc-800/90 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
           <button
             type="button"
             onClick={() => onSelectMenu('usb')}
-            className="flex flex-col justify-between p-4 text-left transition-colors hover:bg-zinc-900/70"
+            className="p-3.5 text-left transition-colors hover:bg-zinc-900/70"
           >
-            <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
+            <div className="flex items-center justify-between font-mono text-[10px] text-zinc-400">
               <span>CH1 · USB VBUS</span>
               <span className="text-cyan-400">{state.usb.charge}</span>
             </div>
-            <div className="mt-2 flex items-baseline gap-3 font-mono tabular-nums">
-              <span className="text-2xl font-bold text-cyan-400">
-                {state.usb.volt.toFixed(2)}
-                <span className="ml-0.5 text-xs font-normal text-cyan-400/70">V</span>
-              </span>
-              <span className="text-xl font-semibold text-amber-400">
-                {state.usb.curr.toFixed(3)}
-                <span className="ml-0.5 text-xs font-normal text-amber-400/70">A</span>
-              </span>
-            </div>
-            <p className="mt-2 font-mono text-[11px] text-zinc-500 tabular-nums">
-              D+ {state.usb.dp.toFixed(2)}V · D- {state.usb.dm.toFixed(2)}V · {state.usb.mah.toFixed(0)} mAh
+            <p className="mt-1 font-mono text-lg font-bold text-cyan-400 tabular-nums">
+              {state.usb.volt.toFixed(2)}V{' '}
+              <span className="text-amber-400">{state.usb.curr.toFixed(3)}A</span>
             </p>
           </button>
 
-          {/* CH2 DC PSU */}
           <button
             type="button"
-            onClick={() => onSelectMenu('psu')}
-            className="flex flex-col justify-between p-4 text-left transition-colors hover:bg-zinc-900/70"
+            onClick={() => onSelectMenu('psu-mbr')}
+            className="p-3.5 text-left transition-colors hover:bg-zinc-900/70"
           >
-            <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
-              <span>CH2 · DC PSU</span>
-              <span
-                className={
-                  state.psu.ocpTripped
-                    ? 'font-semibold text-red-400'
-                    : state.psu.psuOutput
-                      ? 'font-semibold text-emerald-400'
-                      : 'text-zinc-500'
-                }
-              >
-                {state.psu.ocpTripped ? 'OCP TRIP' : state.psu.psuOutput ? 'OUT ON' : 'OUT OFF'}
+            <div className="flex items-center justify-between font-mono text-[10px] text-zinc-400">
+              <span>CH2 · {state.psu.ocpEnabled ? 'DC PSU' : 'MBR INJECT'}</span>
+              <span className={state.psu.ocpTripped ? 'text-red-400' : 'text-emerald-400'}>
+                {state.psu.ocpTripped
+                  ? 'OCP TRIP'
+                  : state.psu.psuOutput || state.psu.mbrOutput
+                    ? 'OUT ON'
+                    : 'OFF'}
               </span>
             </div>
-            <div className="mt-2 flex items-baseline gap-3 font-mono tabular-nums">
-              <span className="text-2xl font-bold text-zinc-100">
-                {state.psu.volt.toFixed(2)}
-                <span className="ml-0.5 text-xs font-normal text-zinc-400">V</span>
-              </span>
-              <span className="text-xl font-semibold text-amber-400">
-                {state.psu.curr.toFixed(3)}
-                <span className="ml-0.5 text-xs font-normal text-amber-400/70">A</span>
-              </span>
-            </div>
-            <p className="mt-2 truncate font-mono text-[11px] text-zinc-500">
-              {psuBootStatus.label}
+            <p className="mt-1 font-mono text-lg font-bold text-zinc-100 tabular-nums">
+              {state.psu.volt.toFixed(2)}V{' '}
+              <span className="text-amber-400">{state.psu.curr.toFixed(3)}A</span>
             </p>
+            <p className="truncate font-mono text-[10px] text-zinc-500">{psuBootStatus.label}</p>
           </button>
 
-          {/* CH3 PROBE DMM */}
           <button
             type="button"
-            onClick={() =>
-              onSelectMenu(
-                state.probe.activeMode === 'VOLT'
-                  ? 'volt'
-                  : state.probe.activeMode === 'DIODE'
-                    ? 'diode'
-                    : state.probe.activeMode === 'OHM'
-                      ? 'ohm'
-                      : 'temp'
-              )
-            }
-            className="flex flex-col justify-between p-4 text-left transition-colors hover:bg-zinc-900/70"
+            onClick={() => onSelectMenu('multimeter')}
+            className="p-3.5 text-left transition-colors hover:bg-zinc-900/70"
           >
-            <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
+            <div className="flex items-center justify-between font-mono text-[10px] text-zinc-400">
               <span>DMM · PROBE</span>
               <span className="text-emerald-400">{state.probe.activeMode}</span>
             </div>
-            <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-emerald-400">
+            <p className="mt-1 font-mono text-lg font-bold text-emerald-400 tabular-nums">
               {state.probe.activeMode === 'VOLT'
                 ? state.probe.voltDisplay
                 : state.probe.activeMode === 'DIODE'
@@ -421,155 +308,78 @@ export function HpAnalyzerBeranda({
                   : state.probe.activeMode === 'OHM'
                     ? state.probe.ohmDisplay
                     : state.probe.tempDisplay}
-            </div>
-            <p className="mt-2 font-mono text-[11px] text-zinc-500">
-              Volt · Diode · Ohm · NTC 10K
             </p>
           </button>
 
-          {/* CH4 SOLDER C210 */}
           <button
             type="button"
             onClick={() => onSelectMenu('solder')}
-            className="flex flex-col justify-between p-4 text-left transition-colors hover:bg-zinc-900/70"
+            className="p-3.5 text-left transition-colors hover:bg-zinc-900/70"
           >
-            <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
+            <div className="flex items-center justify-between font-mono text-[10px] text-zinc-400">
               <span>REWORK · {state.solder.tipName}</span>
               <span className="text-orange-400">{state.solder.state}</span>
             </div>
-            <div className="mt-2 flex items-baseline gap-3 font-mono tabular-nums">
-              <span className="text-2xl font-bold text-orange-400">{state.solder.tempC}°C</span>
-              <span className="text-xs text-zinc-400">SET {state.solder.setTempC}°C</span>
-            </div>
-            <div className="mt-2 flex items-center gap-2 font-mono text-[11px] text-zinc-500">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-800">
-                <div
-                  className="h-full bg-orange-500"
-                  style={{ width: `${Math.min(100, Math.max(0, state.solder.powerPct))}%` }}
-                />
-              </div>
-              <span className="tabular-nums">PWM {state.solder.powerPct}%</span>
-            </div>
+            <p className="mt-1 font-mono text-lg font-bold text-orange-400 tabular-nums">
+              {state.solder.tempC}°C{' '}
+              <span className="text-xs font-normal text-zinc-400">
+                / {state.solder.setTempC}°C ({state.solder.powerPct}%)
+              </span>
+            </p>
           </button>
         </div>
+      </div>
 
-        {/* Hardware Bus Handshake Strip (quiet text, zero decorative dots) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/90 bg-[#0B0E17] px-4 py-2 font-mono text-[11px] text-zinc-400">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span>
-              INA3221:{' '}
-              <strong
-                className={
-                  state.sensors.ina3221 === true
-                    ? 'text-emerald-400'
-                    : state.sensors.ina3221 === false
-                      ? 'text-red-400'
-                      : 'text-zinc-500'
-                }
-              >
-                {state.sensors.ina3221 === true
-                  ? 'OK'
-                  : state.sensors.ina3221 === false
-                    ? 'ERR'
-                    : '--'}
-              </strong>
-            </span>
-            <span>
-              ADS1115:{' '}
-              <strong
-                className={
-                  state.sensors.ads1115 === true
-                    ? 'text-emerald-400'
-                    : state.sensors.ads1115 === false
-                      ? 'text-red-400'
-                      : 'text-zinc-500'
-                }
-              >
-                {state.sensors.ads1115 === true
-                  ? 'OK'
-                  : state.sensors.ads1115 === false
-                    ? 'ERR'
-                    : '--'}
-              </strong>
-            </span>
-            <span>
-              PCF8574:{' '}
-              <strong
-                className={
-                  state.sensors.pcf8574 === true
-                    ? 'text-emerald-400'
-                    : state.sensors.pcf8574 === false
-                      ? 'text-red-400'
-                      : 'text-zinc-500'
-                }
-              >
-                {state.sensors.pcf8574 === true
-                  ? 'OK'
-                  : state.sensors.pcf8574 === false
-                    ? 'ERR'
-                    : '--'}
-              </strong>
-            </span>
-          </div>
-          <span className="text-zinc-500">
-            {state.connected
-              ? `115200 bps · FW ${state.fwVersion}`
-              : 'Mode Stand-by · Klik menu instrumen di bawah'}
+      {/* Consolidated 9-Menu Instrument Matrix (3x3 Desktop Grid) */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+            Menu Instrumen WaveID V3 (9 Modul)
+          </h2>
+          <span className="font-mono text-[11px] text-zinc-500">
+            INA3221: {state.sensors.ina3221 === true ? 'OK' : '--'} · ADS1115:{' '}
+            {state.sensors.ads1115 === true ? 'OK' : '--'} · PCF8574:{' '}
+            {state.sensors.pcf8574 === true ? 'OK' : '--'}
           </span>
         </div>
-      </div>
 
-      {/* 3 Grouped Hardware Bench Racks (13 Menus Total) */}
-      <div className="space-y-6">
-        {BENCH_RACKS.map((rack) => {
-          const items = WAVE_MENUS.filter((m) => m.rack === rack.id);
-          return (
-            <section key={rack.id} className="space-y-3">
-              <h2 className="font-display text-sm font-semibold text-zinc-800 dark:text-zinc-200">
-                {rack.title}
-              </h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {WAVE_MENUS.map((menu) => {
+            const Icon = menu.icon;
+            return (
+              <button
+                key={menu.id}
+                type="button"
+                onClick={() => onSelectMenu(menu.id)}
+                className="group flex items-start gap-4 rounded-xl border border-zinc-200 bg-white p-4 text-left transition-all hover:border-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-zinc-800 dark:bg-[#111114] dark:hover:border-blue-400"
+              >
+                <span
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-[#FAFAFA] transition-colors group-hover:border-blue-600/30 group-hover:bg-blue-600/10 dark:border-zinc-800 dark:bg-[#09090B] ${menu.accentText}`}
+                >
+                  <Icon className="h-5 w-5" aria-hidden="true" />
+                </span>
 
-              <div className={`grid gap-3 ${rack.gridClass}`}>
-                {items.map((menu) => {
-                  const Icon = menu.icon;
-                  return (
-                    <button
-                      key={menu.id}
-                      type="button"
-                      onClick={() => onSelectMenu(menu.id)}
-                      className="group flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-4 text-left transition-all hover:border-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-zinc-800 dark:bg-[#111114] dark:hover:border-blue-400"
-                    >
-                      <div className="flex w-full items-start justify-between gap-2">
-                        <span
-                          className={`flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-200 bg-[#FAFAFA] transition-colors group-hover:border-blue-600/30 group-hover:bg-blue-600/10 dark:border-zinc-800 dark:bg-[#09090B] ${menu.accentText}`}
-                        >
-                          <Icon className="h-5 w-5" aria-hidden="true" />
-                        </span>
-                        <span className="font-mono text-[10px] font-medium text-zinc-400 dark:text-zinc-500">
-                          {menu.channelCode}
-                        </span>
-                      </div>
-
-                      <div className="mt-3.5">
-                        <p className="font-display text-sm font-semibold text-zinc-950 transition-colors group-hover:text-blue-600 dark:text-zinc-50 dark:group-hover:text-blue-400">
-                          {menu.label}
-                        </p>
-                        <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-                          {menu.subtitle}
-                        </p>
-                      </div>
-
-                      <div className="mt-3 border-t border-zinc-100 pt-2.5 font-mono text-xs font-semibold text-zinc-800 tabular-nums dark:border-zinc-800/80 dark:text-zinc-200">
-                        {getMenuLiveMeta(menu.id, state)}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })}
-      </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-display text-sm font-semibold text-zinc-950 transition-colors group-hover:text-blue-600 dark:text-zinc-50 dark:group-hover:text-blue-400">
+                      {menu.label}
+                    </p>
+                    <span className="shrink-0 font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
+                      {menu.channelCode}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                    {menu.subtitle}
+                  </p>
+                  <p className="mt-2 font-mono text-xs font-semibold text-zinc-800 tabular-nums dark:text-zinc-200">
+                    {getMenuLiveMeta(menu.id, state)}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }

@@ -9,7 +9,11 @@ import {
   type WebSerialPortLike,
 } from '../lib/waveIdSerial';
 import { HpAnalyzerBeranda, WAVE_MENUS } from './HpAnalyzerBeranda';
-import { HpAnalyzerSubViews } from './HpAnalyzerSubViews';
+import {
+  HpAnalyzerSubViews,
+  type PowerSubMode,
+  type ProbeSubMode,
+} from './HpAnalyzerSubViews';
 
 interface HpAnalyzerViewProps {
   onBackHome: () => void;
@@ -28,24 +32,89 @@ export function HpAnalyzerView({ onBackHome }: HpAnalyzerViewProps) {
   const writerRef = useRef<WritableStreamDefaultWriter<Uint8Array> | null>(null);
   const keepReadingRef = useRef(false);
 
-  const sendCommand = useCallback(async (cmd: string) => {
-    const writer = writerRef.current;
-    if (!writer) {
-      setCommandHint('Hubungkan perangkat WaveID ESP32 via USB terlebih dahulu untuk mengirim perintah.');
-      return;
-    }
-    setCommandHint(null);
-    try {
-      const encoded = new TextEncoder().encode(`${cmd}\n`);
-      await writer.write(encoded);
-      setState((prev) => ({
-        ...prev,
-        rawLog: [...prev.rawLog.slice(-79), `> ${cmd}`],
-      }));
-    } catch {
-      setConnectionError('Gagal mengirim perintah ke port USB serial.');
-    }
+  const applyLocalCommandFeedback = useCallback((cmd: string) => {
+    setState((prev) => {
+      if (cmd.startsWith('SET_PSU_VOLT:')) {
+        const v = Number(cmd.slice('SET_PSU_VOLT:'.length));
+        if (Number.isFinite(v)) {
+          const outOn = prev.psu.ocpEnabled ? prev.psu.psuOutput : prev.psu.mbrOutput;
+          return {
+            ...prev,
+            psu: { ...prev.psu, setVolt: v, volt: outOn ? v : prev.psu.volt },
+          };
+        }
+      } else if (cmd.startsWith('SET_OCP:')) {
+        const a = Number(cmd.slice('SET_OCP:'.length));
+        if (Number.isFinite(a)) {
+          return { ...prev, psu: { ...prev.psu, ocpThreshold: a } };
+        }
+      } else if (cmd === 'SET_PSU_OUTPUT:ON') {
+        return {
+          ...prev,
+          psu: { ...prev.psu, psuOutput: true, volt: prev.psu.setVolt },
+        };
+      } else if (cmd === 'SET_PSU_OUTPUT:OFF') {
+        return { ...prev, psu: { ...prev.psu, psuOutput: false, volt: 0, curr: 0 } };
+      } else if (cmd === 'SET_MBR_OUTPUT:ON') {
+        return {
+          ...prev,
+          psu: { ...prev.psu, mbrOutput: true, volt: prev.psu.setVolt },
+        };
+      } else if (cmd === 'SET_MBR_OUTPUT:OFF') {
+        return { ...prev, psu: { ...prev.psu, mbrOutput: false, volt: 0, curr: 0 } };
+      } else if (cmd === 'RESET_OCP') {
+        return { ...prev, psu: { ...prev.psu, ocpTripped: false } };
+      } else if (cmd === 'PWM_ON') {
+        return { ...prev, psu: { ...prev.psu, pwmEnabled: true } };
+      } else if (cmd === 'PWM_OFF') {
+        return { ...prev, psu: { ...prev.psu, pwmEnabled: false } };
+      } else if (cmd.startsWith('SET_PWM_DUR:')) {
+        const ms = Number(cmd.slice('SET_PWM_DUR:'.length));
+        if (Number.isFinite(ms)) {
+          return { ...prev, psu: { ...prev.psu, pwmDur: ms } };
+        }
+      } else if (cmd.startsWith('SET_SOLDER_TEMP:')) {
+        const t = Number(cmd.slice('SET_SOLDER_TEMP:'.length));
+        if (Number.isFinite(t)) {
+          return { ...prev, solder: { ...prev.solder, setTempC: t } };
+        }
+      } else if (cmd === 'SET_SOLDER_BOOST:ON') {
+        return { ...prev, solder: { ...prev.solder, boost: true } };
+      } else if (cmd === 'SET_SOLDER_BOOST:OFF') {
+        return { ...prev, solder: { ...prev.solder, boost: false } };
+      } else if (cmd === 'OSC_ON') {
+        return { ...prev, osc: { ...prev.osc, running: true } };
+      } else if (cmd === 'OSC_OFF') {
+        return { ...prev, osc: { ...prev.osc, running: false } };
+      }
+      return prev;
+    });
   }, []);
+
+  const sendCommand = useCallback(
+    async (cmd: string) => {
+      applyLocalCommandFeedback(cmd);
+      const writer = writerRef.current;
+      if (!writer) {
+        setCommandHint(
+          'Mode pratinjau lokal aktif — hubungkan perangkat WaveID ESP32 via USB untuk sinkronisasi hardware langsung.'
+        );
+        return;
+      }
+      setCommandHint(null);
+      try {
+        const encoded = new TextEncoder().encode(`${cmd}\n`);
+        await writer.write(encoded);
+        setState((prev) => ({
+          ...prev,
+          rawLog: [...prev.rawLog.slice(-79), `> ${cmd}`],
+        }));
+      } catch {
+        setConnectionError('Gagal mengirim perintah ke port USB serial.');
+      }
+    },
+    [applyLocalCommandFeedback]
+  );
 
   const disconnectSerial = useCallback(async () => {
     keepReadingRef.current = false;
@@ -201,22 +270,20 @@ export function HpAnalyzerView({ onBackHome }: HpAnalyzerViewProps) {
     }, 4000);
 
     let pollTimer: number | null = null;
-    if (
-      activeMenu === 'volt' ||
-      activeMenu === 'diode' ||
-      activeMenu === 'ohm' ||
-      activeMenu === 'temp' ||
-      activeMenu === 'solder'
-    ) {
-      const cmdMap = {
-        volt: 'GET_VOLT',
-        diode: 'GET_DIODE',
-        ohm: 'GET_OHM',
-        temp: 'GET_TEMP',
-        solder: 'GET_SOLDER',
-      } as const;
+    if (activeMenu === 'multimeter') {
+      const probeCmdMap: Record<ProbeSubMode, string> = {
+        VOLT: 'GET_VOLT',
+        DIODE: 'GET_DIODE',
+        OHM: 'GET_OHM',
+        TEMP: 'GET_TEMP',
+      };
+      const cmd = probeCmdMap[state.probe.activeMode];
       pollTimer = window.setInterval(() => {
-        void sendCommand(cmdMap[activeMenu]);
+        void sendCommand(cmd);
+      }, 450);
+    } else if (activeMenu === 'solder') {
+      pollTimer = window.setInterval(() => {
+        void sendCommand('GET_SOLDER');
       }, 450);
     }
 
@@ -224,7 +291,7 @@ export function HpAnalyzerView({ onBackHome }: HpAnalyzerViewProps) {
       window.clearInterval(pingTimer);
       if (pollTimer !== null) window.clearInterval(pollTimer);
     };
-  }, [state.connected, activeMenu, sendCommand]);
+  }, [state.connected, activeMenu, state.probe.activeMode, sendCommand]);
 
   const handleSelectMenu = useCallback(
     (menu: Exclude<WaveMenuId, 'beranda'>) => {
@@ -235,14 +302,63 @@ export function HpAnalyzerView({ onBackHome }: HpAnalyzerViewProps) {
       const def = WAVE_MENUS.find((m) => m.id === menu);
       if (!def) return;
 
-      if (menu === 'mbr') {
+      if (menu === 'psu-mbr') {
         void sendCommand('SET_MODE_PSU');
-        void sendCommand('OCP_OFF');
-      } else if (menu === 'psu') {
-        void sendCommand('SET_MODE_PSU');
-        void sendCommand('OCP_ON');
+        void sendCommand(state.psu.ocpEnabled ? 'OCP_ON' : 'OCP_OFF');
+      } else if (menu === 'multimeter') {
+        const probeSetCmd: Record<ProbeSubMode, string> = {
+          VOLT: 'SET_PROBE_VOLT',
+          DIODE: 'SET_PROBE_DIODE',
+          OHM: 'SET_PROBE_OHM',
+          TEMP: 'SET_PROBE_TEMP',
+        };
+        void sendCommand(probeSetCmd[state.probe.activeMode]);
       } else {
         void sendCommand(def.command);
+      }
+    },
+    [state.connected, state.psu.ocpEnabled, state.probe.activeMode, sendCommand]
+  );
+
+  const handleSwitchProbeMode = useCallback(
+    (mode: ProbeSubMode) => {
+      setState((prev) => ({
+        ...prev,
+        probe: {
+          ...prev.probe,
+          activeMode: mode,
+          minVal: null,
+          maxVal: null,
+          history: [],
+        },
+      }));
+      const cmdMap: Record<ProbeSubMode, string> = {
+        VOLT: 'SET_PROBE_VOLT',
+        DIODE: 'SET_PROBE_DIODE',
+        OHM: 'SET_PROBE_OHM',
+        TEMP: 'SET_PROBE_TEMP',
+      };
+      if (state.connected) {
+        void sendCommand(cmdMap[mode]);
+      }
+    },
+    [state.connected, sendCommand]
+  );
+
+  const handleSwitchPowerMode = useCallback(
+    (mode: PowerSubMode) => {
+      const ocpOn = mode === 'PSU';
+      setState((prev) => ({
+        ...prev,
+        psu: {
+          ...prev.psu,
+          ocpEnabled: ocpOn,
+          ocpTripped: ocpOn ? prev.psu.ocpTripped : false,
+        },
+      }));
+      if (state.connected) {
+        void sendCommand('SET_MODE_PSU');
+        void sendCommand(ocpOn ? 'OCP_ON' : 'OCP_OFF');
       }
     },
     [state.connected, sendCommand]
@@ -281,7 +397,7 @@ export function HpAnalyzerView({ onBackHome }: HpAnalyzerViewProps) {
             className="inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold text-zinc-600 transition-colors hover:text-blue-600 whitespace-nowrap dark:text-zinc-300 dark:hover:text-blue-400"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Beranda Analisa HP</span>
+            <span>Beranda 3D</span>
           </button>
           <span className="text-zinc-300 dark:text-zinc-700" aria-hidden="true">
             /
@@ -291,7 +407,7 @@ export function HpAnalyzerView({ onBackHome }: HpAnalyzerViewProps) {
           </span>
         </div>
 
-        {/* Compact horizontal icon menu switcher */}
+        {/* Compact horizontal 9-menu switcher */}
         <div className="flex items-center gap-1 overflow-x-auto pb-1 lg:pb-0">
           {WAVE_MENUS.map((m) => {
             const Icon = m.icon;
@@ -315,8 +431,8 @@ export function HpAnalyzerView({ onBackHome }: HpAnalyzerViewProps) {
           })}
         </div>
 
-        {/* Compact USB button */}
-        <div className="shrink-0">
+        {/* USB Connection Control */}
+        <div className="flex items-center gap-2 shrink-0">
           {state.connected ? (
             <button
               type="button"
@@ -324,7 +440,7 @@ export function HpAnalyzerView({ onBackHome }: HpAnalyzerViewProps) {
               className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-700 transition-colors hover:border-red-400 hover:bg-red-500/10 hover:text-red-600 whitespace-nowrap dark:text-emerald-400 dark:hover:text-red-400"
             >
               <Plug className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>USB Terhubung</span>
+              <span>USB OK</span>
             </button>
           ) : (
             <button
@@ -359,7 +475,8 @@ export function HpAnalyzerView({ onBackHome }: HpAnalyzerViewProps) {
         activeMenu={activeMenu}
         state={state}
         onSendCommand={sendCommand}
-        onSelectMenu={handleSelectMenu}
+        onSwitchProbeMode={handleSwitchProbeMode}
+        onSwitchPowerMode={handleSwitchPowerMode}
         onClearUart={() =>
           setState((prev) => ({ ...prev, uart: { ...prev.uart, lines: [] } }))
         }
