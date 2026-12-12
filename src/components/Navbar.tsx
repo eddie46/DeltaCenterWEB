@@ -29,7 +29,7 @@ export function Navbar({
 
   return (
     <header className="sticky top-0 z-40 h-16 border-b border-zinc-200/80 bg-[#FAFAFA]/90 backdrop-blur-md transition-colors duration-200 dark:border-zinc-800/80 dark:bg-[#09090B]/90">
-      <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
         {/* Zone 1: Single-element Brand Wordmark */}
         <button
           type="button"

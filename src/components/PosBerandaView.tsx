@@ -1,0 +1,248 @@
+import type { User } from 'firebase/auth';
+import {
+  ArrowLeft,
+  Boxes,
+  FileSpreadsheet,
+  History,
+  LogOut,
+  Receipt,
+  Settings,
+  Wrench,
+} from 'lucide-react';
+import type { LinkedSpreadsheet, PosShopSettings } from '../types/pos';
+
+export type PosSection =
+  | 'beranda'
+  | 'service'
+  | 'kasir'
+  | 'stok'
+  | 'riwayat'
+  | 'pengaturan';
+
+interface PosBerandaViewProps {
+  user: User;
+  shopSettings: PosShopSettings;
+  linkedSheet: LinkedSpreadsheet | null;
+  hasUnsyncedChanges: boolean;
+  activeServiceCount: number;
+  readyServiceCount: number;
+  stockCount: number;
+  lowStockCount: number;
+  txCount: number;
+  todayRevenue: number;
+  totalReceivable: number;
+  onBackHome: () => void;
+  onSelectSection: (section: Exclude<PosSection, 'beranda'>) => void;
+  onLogout: () => Promise<void>;
+}
+
+function formatRupiah(amount: number): string {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+export function PosBerandaView({
+  user,
+  shopSettings,
+  linkedSheet,
+  hasUnsyncedChanges,
+  activeServiceCount,
+  readyServiceCount,
+  stockCount,
+  lowStockCount,
+  txCount,
+  todayRevenue,
+  totalReceivable,
+  onBackHome,
+  onSelectSection,
+  onLogout,
+}: PosBerandaViewProps) {
+  const menuCards: Array<{
+    id: Exclude<PosSection, 'beranda'>;
+    label: string;
+    subtitle: string;
+    meta: string;
+    icon: typeof Wrench;
+  }> = [
+    {
+      id: 'service',
+      label: 'Service',
+      subtitle: 'Penerimaan barang & status perbaikan',
+      meta: `${activeServiceCount} aktif · ${readyServiceCount} siap diambil`,
+      icon: Wrench,
+    },
+    {
+      id: 'kasir',
+      label: 'Kasir',
+      subtitle: 'Transaksi servis, sparepart & nota',
+      meta: 'Buat nota baru',
+      icon: Receipt,
+    },
+    {
+      id: 'stok',
+      label: 'Stok',
+      subtitle: 'Sparepart HP, laptop & aksesoris',
+      meta:
+        lowStockCount > 0
+          ? `${stockCount} item · ${lowStockCount} menipis`
+          : `${stockCount} item tersedia`,
+      icon: Boxes,
+    },
+    {
+      id: 'riwayat',
+      label: 'History / Rekap',
+      subtitle: 'Riwayat nota, omzet & pelunasan DP',
+      meta: `${txCount} transaksi tercatat`,
+      icon: History,
+    },
+    {
+      id: 'pengaturan',
+      label: 'Pengaturan',
+      subtitle: 'Profil toko, nota & Google Sheets',
+      meta: linkedSheet
+        ? hasUnsyncedChanges
+          ? 'Sheets · Belum disinkronkan'
+          : 'Google Sheets terhubung'
+        : 'Hubungkan Google Sheets',
+      icon: Settings,
+    },
+  ];
+
+  return (
+    <div className="space-y-8">
+      {/* Header & Account Strip */}
+      <div className="flex flex-col gap-4 border-b border-zinc-200 pb-5 sm:flex-row sm:items-end sm:justify-between dark:border-zinc-800">
+        <div>
+          <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="inline-flex items-center gap-1 font-medium transition-colors hover:text-blue-600 dark:hover:text-blue-400"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Beranda</span>
+            </button>
+            <span aria-hidden="true">/</span>
+            <span>Beranda POS · {shopSettings.tagline}</span>
+          </div>
+          <h1 className="mt-1.5 font-display text-3xl font-bold tracking-tight text-zinc-950 sm:text-4xl dark:text-zinc-50">
+            {shopSettings.shopName}
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => onSelectSection('pengaturan')}
+            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-blue-600 hover:text-blue-600 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-300 dark:hover:border-blue-400"
+          >
+            <FileSpreadsheet
+              className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400"
+              aria-hidden="true"
+            />
+            <span className="max-w-44 truncate">
+              {linkedSheet ? linkedSheet.title : 'Hubungkan Google Sheets'}
+            </span>
+          </button>
+
+          <div className="flex items-center gap-2.5 text-xs text-zinc-600 dark:text-zinc-400">
+            {user.photoURL ? (
+              <img
+                src={user.photoURL}
+                alt={user.displayName || 'Akun Google'}
+                referrerPolicy="no-referrer"
+                className="h-7 w-7 rounded-full border border-zinc-200 object-cover dark:border-zinc-700"
+              />
+            ) : null}
+            <span className="hidden max-w-40 truncate sm:inline">
+              {user.displayName || user.email}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onLogout}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:border-red-300 hover:text-red-600 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-red-900 dark:hover:text-red-400"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Keluar</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Quiet Summary Metrics Strip */}
+      <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
+        <div>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Omzet Hari Ini</p>
+          <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+            {formatRupiah(todayRevenue)}
+          </p>
+        </div>
+        <div>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Servis Aktif</p>
+          <p className="mt-1 font-display text-2xl font-bold text-blue-600 tabular-nums dark:text-blue-400">
+            {activeServiceCount}
+          </p>
+        </div>
+        <div>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Stok Menipis</p>
+          <p
+            className={`mt-1 font-display text-2xl font-bold tabular-nums ${
+              lowStockCount > 0
+                ? 'text-amber-600 dark:text-amber-400'
+                : 'text-emerald-700 dark:text-emerald-400'
+            }`}
+          >
+            {lowStockCount}
+          </p>
+        </div>
+        <div>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Sisa Piutang DP</p>
+          <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+            {formatRupiah(totalReceivable)}
+          </p>
+        </div>
+      </div>
+
+      {/* 5 Icon Menu Cards */}
+      <div>
+        <h2 className="text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">
+          Menu Utama POS
+        </h2>
+
+        <div className="mt-4 grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
+          {menuCards.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectSection(item.id)}
+                className="group flex flex-col items-center rounded-2xl border border-zinc-200 bg-white px-4 py-7 text-center transition-all hover:border-blue-600 hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-zinc-800 dark:bg-[#111114] dark:hover:border-blue-400"
+              >
+                <span className="flex h-13 w-13 items-center justify-center rounded-xl border border-zinc-200 bg-[#FAFAFA] text-zinc-900 transition-colors group-hover:border-blue-600/30 group-hover:bg-blue-600/10 group-hover:text-blue-600 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100 dark:group-hover:border-blue-400/30 dark:group-hover:bg-blue-500/15 dark:group-hover:text-blue-400">
+                  <Icon className="h-6 w-6" aria-hidden="true" />
+                </span>
+
+                <span className="mt-4 font-display text-base font-semibold text-zinc-950 transition-colors group-hover:text-blue-600 dark:text-zinc-50 dark:group-hover:text-blue-400">
+                  {item.label}
+                </span>
+
+                <span className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                  {item.subtitle}
+                </span>
+
+                <span className="mt-3 font-mono text-[11px] font-medium text-zinc-600 tabular-nums dark:text-zinc-400">
+                  {item.meta}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}

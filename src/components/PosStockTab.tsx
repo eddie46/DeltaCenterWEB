@@ -1,0 +1,563 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import {
+  AlertCircle,
+  Boxes,
+  CheckCircle2,
+  Minus,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { StockCategory, StockItem } from '../types/pos';
+
+interface PosStockTabProps {
+  items: StockItem[];
+  onItemsChange: (updater: (prev: StockItem[]) => StockItem[]) => void;
+}
+
+const STOCK_CATEGORIES: StockCategory[] = [
+  'Sparepart HP',
+  'Sparepart Laptop',
+  'Aksesoris',
+  'Elektronik & Lainnya',
+];
+
+function formatRupiah(amount: number): string {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+function generateSku(category: StockCategory): string {
+  const prefix =
+    category === 'Sparepart HP'
+      ? 'HP'
+      : category === 'Sparepart Laptop'
+        ? 'LT'
+        : category === 'Aksesoris'
+          ? 'AKS'
+          : 'ELK';
+  const seq = String(Math.floor(100 + Math.random() * 900));
+  return `${prefix}-${seq}`;
+}
+
+export function PosStockTab({ items, onItemsChange }: PosStockTabProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<'Semua' | 'Menipis' | StockCategory>('Semua');
+
+  // Form state (add / edit)
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [sku, setSku] = useState(() => generateSku('Sparepart HP'));
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState<StockCategory>('Sparepart HP');
+  const [buyPrice, setBuyPrice] = useState('');
+  const [sellPrice, setSellPrice] = useState('');
+  const [quantity, setQuantity] = useState('5');
+  const [minStock, setMinStock] = useState('2');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [savedBanner, setSavedBanner] = useState<string | null>(null);
+
+  const resetForm = (nextCategory: StockCategory = 'Sparepart HP') => {
+    setEditingId(null);
+    setCategory(nextCategory);
+    setSku(generateSku(nextCategory));
+    setName('');
+    setBuyPrice('');
+    setSellPrice('');
+    setQuantity('5');
+    setMinStock('2');
+    setFormError(null);
+  };
+
+  const handleStartEdit = (item: StockItem) => {
+    setEditingId(item.id);
+    setSku(item.sku);
+    setName(item.name);
+    setCategory(item.category);
+    setBuyPrice(String(item.buyPrice));
+    setSellPrice(String(item.sellPrice));
+    setQuantity(String(item.quantity));
+    setMinStock(String(item.minStock));
+    setFormError(null);
+  };
+
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const parsedSell = Math.max(0, Number(sellPrice.replace(/[^0-9]/g, '')) || 0);
+    const parsedBuy = Math.max(0, Number(buyPrice.replace(/[^0-9]/g, '')) || 0);
+    const parsedQty = Math.max(0, Number(quantity.replace(/[^0-9]/g, '')) || 0);
+    const parsedMin = Math.max(0, Number(minStock.replace(/[^0-9]/g, '')) || 0);
+
+    if (!name.trim() || parsedSell <= 0) {
+      setFormError('Isi nama barang dan harga jual yang valid.');
+      return;
+    }
+
+    setFormError(null);
+    const nowIso = new Date().toISOString();
+
+    if (editingId) {
+      onItemsChange((prev) =>
+        prev.map((item) =>
+          item.id === editingId
+            ? {
+                ...item,
+                sku: sku.trim() || item.sku,
+                name: name.trim(),
+                category,
+                buyPrice: parsedBuy,
+                sellPrice: parsedSell,
+                quantity: parsedQty,
+                minStock: parsedMin,
+                updatedAt: nowIso,
+              }
+            : item
+        )
+      );
+      setSavedBanner(`Data stok "${name.trim()}" diperbarui.`);
+      resetForm(category);
+    } else {
+      const newItem: StockItem = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        sku: sku.trim() || generateSku(category),
+        name: name.trim(),
+        category,
+        buyPrice: parsedBuy,
+        sellPrice: parsedSell,
+        quantity: parsedQty,
+        minStock: parsedMin,
+        updatedAt: nowIso,
+      };
+      onItemsChange((prev) => [newItem, ...prev]);
+      setSavedBanner(`"${newItem.name}" ditambahkan ke stok & katalog kasir.`);
+      resetForm(category);
+    }
+
+    setTimeout(() => setSavedBanner(null), 4000);
+  };
+
+  const adjustQty = (id: string, delta: number) => {
+    onItemsChange((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              quantity: Math.max(0, item.quantity + delta),
+              updatedAt: new Date().toISOString(),
+            }
+          : item
+      )
+    );
+  };
+
+  const handleDelete = (id: string) => {
+    if (editingId === id) {
+      resetForm();
+    }
+    onItemsChange((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items.filter((item) => {
+      const matchesCat =
+        categoryFilter === 'Semua'
+          ? true
+          : categoryFilter === 'Menipis'
+            ? item.quantity <= item.minStock
+            : item.category === categoryFilter;
+      const matchesQuery =
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        item.sku.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q);
+      return matchesCat && matchesQuery;
+    });
+  }, [items, searchQuery, categoryFilter]);
+
+  const totalUnits = items.reduce((sum, i) => sum + i.quantity, 0);
+  const lowStockCount = items.filter((i) => i.quantity <= i.minStock).length;
+  const totalAssetValue = items.reduce(
+    (sum, i) => sum + (i.buyPrice > 0 ? i.buyPrice : i.sellPrice) * i.quantity,
+    0
+  );
+
+  return (
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+      {/* LEFT: Form Tambah / Edit Stok */}
+      <div className="lg:col-span-5">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]"
+        >
+          <div className="flex items-center justify-between border-b border-zinc-200 pb-4 dark:border-zinc-800">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+                {editingId ? 'Edit Barang Stok' : 'Tambah Barang / Sparepart'}
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Barang dengan stok tersedia otomatis muncul di katalog Kasir.
+              </p>
+            </div>
+            {editingId ? (
+              <button
+                type="button"
+                onClick={() => resetForm()}
+                aria-label="Batal edit"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            ) : (
+              <Boxes className="h-5 w-5 text-zinc-400" aria-hidden="true" />
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="stock-sku"
+                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+              >
+                Kode / SKU
+              </label>
+              <input
+                id="stock-sku"
+                type="text"
+                value={sku}
+                onChange={(e) => setSku(e.target.value)}
+                placeholder="HP-101"
+                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="stock-category"
+                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+              >
+                Kategori
+              </label>
+              <select
+                id="stock-category"
+                value={category}
+                onChange={(e) => {
+                  const next = e.target.value as StockCategory;
+                  setCategory(next);
+                  if (!editingId) setSku(generateSku(next));
+                }}
+                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+              >
+                {STOCK_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="stock-name"
+              className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+            >
+              Nama Sparepart / Barang *
+            </label>
+            <input
+              id="stock-name"
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Contoh: LCD iPhone 11 Original / SSD NVMe 256GB"
+              className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="stock-buy"
+                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+              >
+                Harga Modal (Rp)
+              </label>
+              <input
+                id="stock-buy"
+                type="number"
+                min="0"
+                value={buyPrice}
+                onChange={(e) => setBuyPrice(e.target.value)}
+                placeholder="0"
+                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="stock-sell"
+                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+              >
+                Harga Jual (Rp) *
+              </label>
+              <input
+                id="stock-sell"
+                type="number"
+                min="0"
+                value={sellPrice}
+                onChange={(e) => setSellPrice(e.target.value)}
+                placeholder="0"
+                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="stock-qty"
+                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+              >
+                Jumlah Stok
+              </label>
+              <input
+                id="stock-qty"
+                type="number"
+                min="0"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="stock-min"
+                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+              >
+                Batas Stok Menipis
+              </label>
+              <input
+                id="stock-min"
+                type="number"
+                min="0"
+                value={minStock}
+                onChange={(e) => setMinStock(e.target.value)}
+                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+              />
+            </div>
+          </div>
+
+          {formError && (
+            <p className="text-xs font-medium text-red-600 dark:text-red-400">
+              {formError}
+            </p>
+          )}
+          {savedBanner && (
+            <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{savedBanner}</span>
+            </p>
+          )}
+
+          <button
+            type="submit"
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>{editingId ? 'Simpan Perubahan Stok' : 'Simpan ke Daftar Stok'}</span>
+          </button>
+        </form>
+      </div>
+
+      {/* RIGHT: Summary & Inventory List */}
+      <div className="space-y-5 lg:col-span-7">
+        {/* Quiet Summary Bar */}
+        <div className="grid grid-cols-3 gap-4 border-y border-zinc-200 py-4 text-xs dark:border-zinc-800">
+          <div>
+            <p className="text-zinc-500 dark:text-zinc-400">Total Unit Stok</p>
+            <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+              {totalUnits}
+            </p>
+          </div>
+          <div>
+            <p className="text-zinc-500 dark:text-zinc-400">Stok Menipis</p>
+            <p
+              className={`mt-1 font-display text-2xl font-bold tabular-nums ${
+                lowStockCount > 0
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-emerald-700 dark:text-emerald-400'
+              }`}
+            >
+              {lowStockCount}
+            </p>
+          </div>
+          <div>
+            <p className="text-zinc-500 dark:text-zinc-400">Estimasi Nilai Stok</p>
+            <p className="mt-1 font-display text-xl font-bold text-zinc-950 tabular-nums sm:text-2xl dark:text-zinc-50">
+              {formatRupiah(totalAssetValue)}
+            </p>
+          </div>
+        </div>
+
+        {/* Search & Filter */}
+        <div className="space-y-3">
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
+              aria-hidden="true"
+            />
+            <label htmlFor="stock-search" className="sr-only">
+              Cari nama sparepart atau kode SKU
+            </label>
+            <input
+              id="stock-search"
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama sparepart, aksesoris, atau SKU..."
+              className="min-h-10 w-full rounded-xl border border-zinc-200 bg-white pl-10 pr-4 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
+            />
+          </div>
+
+          <div
+            role="group"
+            aria-label="Filter kategori stok"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {(['Semua', 'Menipis', ...STOCK_CATEGORIES] as const).map((cat) => {
+              const active = categoryFilter === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  aria-pressed={active}
+                  className={`min-h-8 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-zinc-950 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                      : 'text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                  }`}
+                >
+                  {cat === 'Menipis' ? `Menipis (${lowStockCount})` : cat}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Stock List */}
+        {filteredItems.length === 0 ? (
+          <div className="rounded-2xl border border-zinc-200 bg-white px-6 py-14 text-center dark:border-zinc-800 dark:bg-[#111114]">
+            <p className="font-display text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+              Tidak ada barang stok yang cocok
+            </p>
+            <p className="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400">
+              Tambahkan sparepart baru di sebelah kiri atau ubah kata kunci pencarian.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-[#111114]">
+            {filteredItems.map((item) => {
+              const isLow = item.quantity <= item.minStock;
+              const isOut = item.quantity === 0;
+
+              return (
+                <div
+                  key={item.id}
+                  className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                      <span className="font-mono font-semibold text-zinc-900 tabular-nums dark:text-zinc-100">
+                        {item.sku}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{item.category}</span>
+                      {isLow && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400">
+                            <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                            <span>{isOut ? 'Habis' : 'Stok Menipis'}</span>
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    <p className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+                      {item.name}
+                    </p>
+
+                    <p className="font-mono text-xs text-zinc-600 tabular-nums dark:text-zinc-400">
+                      Jual{' '}
+                      <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
+                        {formatRupiah(item.sellPrice)}
+                      </strong>
+                      {item.buyPrice > 0 && ` · Modal ${formatRupiah(item.buyPrice)}`}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="inline-flex items-center rounded-lg border border-zinc-200 dark:border-zinc-800">
+                      <button
+                        type="button"
+                        onClick={() => adjustQty(item.id, -1)}
+                        disabled={item.quantity === 0}
+                        aria-label={`Kurangi stok ${item.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center text-zinc-600 hover:text-zinc-950 disabled:opacity-40 dark:text-zinc-400 dark:hover:text-zinc-100"
+                      >
+                        <Minus className="h-3.5 w-3.5" />
+                      </button>
+                      <span
+                        className={`min-w-9 text-center font-mono text-xs font-bold tabular-nums ${
+                          isOut
+                            ? 'text-red-600 dark:text-red-400'
+                            : isLow
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-zinc-950 dark:text-zinc-50'
+                        }`}
+                      >
+                        {item.quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => adjustQty(item.id, 1)}
+                        aria-label={`Tambah stok ${item.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleStartEdit(item)}
+                      aria-label={`Edit ${item.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-blue-600 hover:text-blue-600 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-blue-400"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(item.id)}
+                      aria-label={`Hapus ${item.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

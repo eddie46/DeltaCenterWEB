@@ -40,8 +40,8 @@ const DELTA_MENU_ITEMS: Array<{
   {
     id: 'pos',
     label: 'POS',
-    caption: 'Kasir & transaksi',
-    keywords: 'pos kasir transaksi struk bayar kembalian servis harga',
+    caption: 'Penerimaan & Kasir Teknisi',
+    keywords: 'pos kasir penerimaan barang tanda terima masuk teknisi hp laptop komputer servis sparepart nota struk dp lunas',
     icon: Receipt,
   },
   {
