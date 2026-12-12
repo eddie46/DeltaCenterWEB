@@ -61,9 +61,9 @@ export function HardwareSettingFaceplate({
           <span className="pointer-events-none absolute bottom-2 left-2 h-2.5 w-2.5 rounded-full border-2 border-amber-400/80 bg-[#05080D]" />
           <span className="pointer-events-none absolute bottom-2 right-2 h-2.5 w-2.5 rounded-full border-2 border-amber-400/80 bg-[#05080D]" />
 
-          <div className="grid grid-cols-1 gap-3 px-2 py-0.5 lg:grid-cols-12">
+          <div className="grid grid-cols-1 gap-3 px-2 py-0.5 lg:grid-cols-[260px_minmax(0,1fr)_225px]">
             {/* ESP32 Metallic RF Shield Module */}
-            <div className="flex flex-col justify-between rounded-xl border-2 border-zinc-500/80 bg-gradient-to-br from-zinc-300 via-zinc-400 to-zinc-500 p-3.5 text-zinc-900 shadow-md lg:col-span-4">
+            <div className="flex flex-col justify-between rounded-xl border-2 border-zinc-500/80 bg-gradient-to-br from-zinc-300 via-zinc-400 to-zinc-500 p-3.5 text-zinc-900 shadow-md">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="font-mono text-[10px] font-bold tracking-wider text-zinc-700">
@@ -96,7 +96,7 @@ export function HardwareSettingFaceplate({
             </div>
 
             {/* I2C Chipset Matrix (INA3221, ADS1115, PCF8574) */}
-            <div className="flex flex-col justify-between gap-3 lg:col-span-5">
+            <div className="flex min-w-0 flex-col justify-between gap-3">
               <div className="grid grid-cols-3 gap-2.5">
                 {chips.map((chip) => {
                   const statusTone =
@@ -178,7 +178,7 @@ export function HardwareSettingFaceplate({
             </div>
 
             {/* Smart Cooling Fan 2D SVG Module */}
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-[#0B1214] p-3.5 lg:col-span-3">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-[#0B1214] p-3.5">
               <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border-2 border-zinc-700 bg-[#05080D]">
                 <svg
                   viewBox="0 0 64 64"

@@ -120,7 +120,7 @@ export function SignalBusFaceplate({
         : 'UART2 · SERIAL BOOT DEBUGGER';
 
   return (
-    <div className="space-y-3">
+    <div className="mx-auto w-full max-w-[1220px] space-y-2.5">
       {/* Benchtop Digital Oscilloscope & Bus Analyzer 2D Chassis */}
       <div className="overflow-hidden rounded-2xl border-2 border-zinc-700 bg-gradient-to-b from-[#232934] via-[#1A1F28] to-[#12161D] text-zinc-100 shadow-lg">
         {/* Engraved Instrument Top Bezel */}
@@ -155,11 +155,11 @@ export function SignalBusFaceplate({
           </div>
         </div>
 
-        {/* Main Front Panel: Left Wide Recessed CRT/TFT Screen + Right Physical Control Deck */}
-        <div className="grid grid-cols-1 gap-3 p-3 lg:grid-cols-12">
-          {/* LEFT: Recessed Instrument Display Screen (8 cols) */}
-          <div className="lg:col-span-8">
-            <div className="overflow-hidden rounded-xl border-2 border-zinc-900 bg-[#05080E] shadow-inner">
+        {/* Main Front Panel: Left Wide Recessed CRT/TFT Screen + Right Fixed 350px Control Deck */}
+        <div className="grid grid-cols-1 items-stretch gap-3.5 p-3.5 lg:grid-cols-[minmax(0,1fr)_350px]">
+          {/* LEFT: Recessed Instrument Display Screen */}
+          <div className="flex min-w-0 flex-col">
+            <div className="flex flex-1 flex-col overflow-hidden rounded-xl border-2 border-zinc-900 bg-[#05080E] shadow-inner">
               {/* Screen Top Mode Bar */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/90 bg-[#0A0F18] px-3.5 py-1.5 font-mono text-[11px]">
                 <span className="font-bold text-cyan-400">{activeModeLabel}</span>
@@ -183,12 +183,11 @@ export function SignalBusFaceplate({
 
               {/* Screen Body: OSC Mode */}
               {signalTab === 'OSC' && (
-                <div className="p-3 space-y-2.5">
+                <div className="flex flex-1 flex-col justify-between gap-2.5 p-3">
                   <DsoScopeCanvas
                     samples={samples}
                     sampleUs={state.osc.sampleUs}
                     triggerV={oscTriggerV}
-                    compact
                   />
 
                   <div className="grid grid-cols-2 gap-2.5 border-t border-zinc-800/90 pt-2 font-mono sm:grid-cols-5">
@@ -228,7 +227,7 @@ export function SignalBusFaceplate({
 
               {/* Screen Body: RFFE Mode */}
               {signalTab === 'RFFE' && (
-                <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4">
+                <div className="grid flex-1 grid-cols-2 content-between gap-2 p-3 sm:grid-cols-4">
                   {state.rffe.results.map((node, idx) => {
                     const isReserved = idx === 0;
                     return (
@@ -274,7 +273,7 @@ export function SignalBusFaceplate({
 
               {/* Screen Body: UART Mode */}
               {signalTab === 'UART' && (
-                <div>
+                <div className="flex flex-1 flex-col">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 bg-[#080C14] px-4 py-2">
                     <div className="relative flex-1 sm:max-w-xs">
                       <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-zinc-500" />
@@ -294,7 +293,7 @@ export function SignalBusFaceplate({
                     </div>
                   </div>
 
-                  <div className="h-[255px] overflow-y-auto p-3 font-mono text-xs leading-relaxed">
+                  <div className="min-h-[300px] max-h-[380px] flex-1 overflow-y-auto p-3 font-mono text-xs leading-relaxed">
                     {visibleLines.length === 0 ? (
                       <p className="text-zinc-500">
                         Menunggu log serial UART2 dari pin TX/RX motherboard HP...
@@ -330,8 +329,8 @@ export function SignalBusFaceplate({
             </div>
           </div>
 
-          {/* RIGHT: Physical Oscilloscope/Analyzer Tactile Control Panel (4 cols) */}
-          <div className="flex flex-col justify-between gap-3 rounded-xl border border-zinc-800 bg-[#171C25] p-3 lg:col-span-4">
+          {/* RIGHT: Physical Oscilloscope/Analyzer Tactile Control Panel (fixed 330px) */}
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-zinc-800 bg-[#171C25] p-3">
             {/* Hardware Mode Selector Keys */}
             <div>
               <p className="font-mono text-[10px] font-bold tracking-wider text-zinc-400">

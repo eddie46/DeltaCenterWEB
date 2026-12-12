@@ -11,7 +11,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import type { WaveMenuId, WaveTelemetryState } from '../lib/waveIdSerial';
-import { PowerCurveCanvas, SolderThermalCanvas } from './HpBenchCharts';
+import { PowerCurveCanvas } from './HpBenchCharts';
 import { BenchPsuFaceplate } from './BenchPsuFaceplate';
 import { DigitalMultimeterFaceplate } from './DigitalMultimeterFaceplate';
 import { FpcPinoutChecker } from './FpcPinoutChecker';
@@ -53,28 +53,6 @@ interface ProbeLogEntry {
   time: string;
 }
 
-const PSU_RAIL_PRESETS = [
-  { v: 1.8, tag: 'VIO / 1V8' },
-  { v: 3.0, tag: 'VREG 3V0' },
-  { v: 4.0, tag: 'VPH_PWR' },
-  { v: 4.2, tag: 'VBAT HP' },
-  { v: 5.0, tag: 'VBUS 5V' },
-  { v: 7.0, tag: '7.0 V' },
-  { v: 12.0, tag: '12V / C210' },
-  { v: 18.0, tag: '18V / QC' },
-];
-
-const MBR_RAIL_PRESETS = [
-  { v: 1.0, tag: 'CPU / VDD' },
-  { v: 1.8, tag: 'VIO 1.8V' },
-  { v: 3.0, tag: 'VREG 3.0V' },
-  { v: 4.0, tag: 'VPH_PWR' },
-  { v: 4.2, tag: 'VBAT 4.2V' },
-  { v: 5.0, tag: 'VBUS 5.0V' },
-];
-
-const PWM_DURATIONS = [50, 100, 250, 500, 1000, 2000, 3000, 5000];
-const SOLDER_PRESETS = [200, 280, 300, 320, 350, 380];
 const AUDIO_MODES = ['BUZZER', 'LOUD', 'SPEAKER', 'MARIO', 'NOKIA', 'SOFT', 'MUTE'] as const;
 const FAN_MODES = ['AUTO', 'LOAD', 'ON', 'OFF'] as const;
 const DISP_MODES = ['AUTO', 'DUAL', 'TFT', 'OLED'] as const;
@@ -107,9 +85,7 @@ export function HpAnalyzerSubViews({
 }: HpAnalyzerSubViewsProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // Unified PSU / MBR inputs
-  const [customVolt, setCustomVolt] = useState(state.psu.setVolt.toFixed(2));
-  const [ocpInput, setOcpInput] = useState(state.psu.ocpThreshold.toFixed(1));
+  // USB view mode
   const [usbViewCap, setUsbViewCap] = useState(false);
 
   // Unified Multimeter DMM states + Indonesian Voice Readout + Microscope HUD
@@ -128,9 +104,6 @@ export function HpAnalyzerSubViews({
   // DSO trigger state
   const [oscTriggerV, setOscTriggerV] = useState(1.8);
 
-  // Solder inputs
-  const [solderTargetInput, setSolderTargetInput] = useState(String(state.solder.setTempC));
-
   // UART filter
   const [uartFilter, setUartFilter] = useState('');
   const uartBottomRef = useRef<HTMLDivElement | null>(null);
@@ -147,18 +120,6 @@ export function HpAnalyzerSubViews({
   const [wifiPass, setWifiPass] = useState('');
   const [manualCmd, setManualCmd] = useState('');
   const [confirmAction, setConfirmAction] = useState<'reset_cal' | 'restart' | null>(null);
-
-  useEffect(() => {
-    setCustomVolt(state.psu.setVolt.toFixed(2));
-  }, [state.psu.setVolt]);
-
-  useEffect(() => {
-    setOcpInput(state.psu.ocpThreshold.toFixed(1));
-  }, [state.psu.ocpThreshold]);
-
-  useEffect(() => {
-    setSolderTargetInput(String(state.solder.setTempC));
-  }, [state.solder.setTempC]);
 
   useEffect(() => {
     setVolumeVal(state.settings.soundVolume);
@@ -338,7 +299,6 @@ export function HpAnalyzerSubViews({
         onClose={() => setHudMode(null)}
         onToggleOutput={handleTogglePowerOutputGlobal}
         onSetVoltage={(v) => {
-          setCustomVolt(v.toFixed(2));
           void onSendCommand(`SET_PSU_VOLT:${v.toFixed(2)}`);
         }}
         onSelectDmmMode={handleSelectDmmRangeGlobal}
@@ -362,7 +322,6 @@ export function HpAnalyzerSubViews({
   // 0. MODE SPLIT MEJA KERJA (BENCH PSU + MULTITESTER BERSAMAAN)
   // =========================================================================
   if (activeMenu === 'split') {
-    const isMbrMode = !state.psu.ocpEnabled;
     const probePollMap: Record<ProbeSubMode, string> = {
       VOLT: 'GET_VOLT',
       DIODE: 'GET_DIODE',
@@ -371,38 +330,33 @@ export function HpAnalyzerSubViews({
     };
 
     return (
-      <div className="space-y-3">
+      <div className="mx-auto w-full max-w-[1320px] space-y-3">
         {renderHudModal()}
 
-        <div className="grid grid-cols-1 items-start gap-3.5 xl:grid-cols-12">
-          <div className="space-y-3 xl:col-span-7">
+        <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_352px]">
+          <div className="min-w-0">
             <BenchPsuFaceplate
               state={state}
               compact
               onToggleOutput={handleTogglePowerOutputGlobal}
               onSwitchMode={onSwitchPowerMode}
               onSetVoltage={(v) => {
-                setCustomVolt(v.toFixed(2));
                 void onSendCommand(`SET_PSU_VOLT:${v.toFixed(2)}`);
               }}
               onSetOcp={(a) => {
-                setOcpInput(a.toFixed(1));
                 void onSendCommand(`SET_OCP:${a.toFixed(1)}`);
               }}
               onResetOcp={() => void onSendCommand('RESET_OCP')}
               onOpenHud={() => setHudMode('psu')}
-            />
-
-            <PowerCurveCanvas
-              history={state.psu.history}
-              maxCurrentScale={isMbrMode ? 5.0 : Math.max(2.0, state.psu.ocpThreshold)}
-              maxVoltScale={Math.max(5.0, state.psu.setVolt + 1)}
-              compact
-              emptyHint="Kurva arus boot HP (mA) aktif bersamaan saat Anda mengukur jalur PCB dengan Multitester di kanan."
+              onSetPwmEnabled={(enabled) => void onSendCommand(enabled ? 'PWM_ON' : 'PWM_OFF')}
+              onSetPwmDur={(ms) => void onSendCommand(`SET_PWM_DUR:${ms}`)}
+              onSetFastCurve={() => void onSendCommand('REC_FAST:PSU:10')}
+              onResetCurve={() => onResetPowerCurve('psu')}
+              onCalDac={() => void onSendCommand('CAL_DAC_AUTO')}
             />
           </div>
 
-          <div className="xl:col-span-5">
+          <div className="w-full">
             <DigitalMultimeterFaceplate
               state={state}
               holdActive={dmmHold}
@@ -442,314 +396,84 @@ export function HpAnalyzerSubViews({
   }
 
   // =========================================================================
-  // 1. USB DOCTOR (2D POWER-Z USB-C INLINE METER FACEPLATE)
+  // 1. USB DOCTOR (2D POWER-Z USB-C INLINE METER FACEPLATE + GEAR SETTINGS)
   // =========================================================================
   if (activeMenu === 'usb') {
     return (
-      <div className="grid grid-cols-1 items-start gap-3.5 xl:grid-cols-12">
-        <div className="space-y-3 xl:col-span-8">
-          <UsbDoctorFaceplate
-            state={state}
-            usbViewCap={usbViewCap}
-            onActivateUsb={() => void onSendCommand('SET_MODE_USB')}
-            onToggleView={() => {
-              const next = !usbViewCap;
-              setUsbViewCap(next);
-              void onSendCommand(next ? 'USB_VIEW_CAP' : 'USB_VIEW_STD');
-            }}
-            onSetFastRate={(fast) => void onSendCommand(fast ? 'REC_FAST:USB:10' : 'REC_FAST:OFF')}
-            onResetMah={() => void onSendCommand('RESET_MAH')}
-            onResetCurve={() => onResetPowerCurve('usb')}
-          />
+      <div className="mx-auto w-full max-w-[1100px] space-y-3.5">
+        <UsbDoctorFaceplate
+          state={state}
+          usbViewCap={usbViewCap}
+          onActivateUsb={() => void onSendCommand('SET_MODE_USB')}
+          onToggleView={() => {
+            const next = !usbViewCap;
+            setUsbViewCap(next);
+            void onSendCommand(next ? 'USB_VIEW_CAP' : 'USB_VIEW_STD');
+          }}
+          onSetFastRate={(fast) => void onSendCommand(fast ? 'REC_FAST:USB:10' : 'REC_FAST:OFF')}
+          onResetMah={() => void onSendCommand('RESET_MAH')}
+          onResetCurve={() => onResetPowerCurve('usb')}
+        />
 
-          <PowerCurveCanvas
-            history={state.usb.history}
-            maxCurrentScale={3.0}
-            maxVoltScale={12.0}
-            compact
-            emptyHint="Colokkan kabel charger HP ke port USB Doctor WaveID untuk melihat kurva VBUS & Arus."
-          />
-        </div>
-
-        <div className="xl:col-span-4">
-          <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-2.5 text-xs dark:border-zinc-800 dark:bg-[#111114]">
-            <h3 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              Panduan Cepat Analisa Cas HP
-            </h3>
-            <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
-              <div className="py-2">
-                <p className="font-mono font-semibold text-zinc-800 dark:text-zinc-200">
-                  5.0V · 0.00A
-                </p>
-                <p className="text-zinc-500 dark:text-zinc-400">
-                  Konektor cas putus, fleksibel board bawah, atau jalur VBUS open.
-                </p>
-              </div>
-              <div className="py-2">
-                <p className="font-mono font-semibold text-zinc-800 dark:text-zinc-200">
-                  5.0V · 0.45A (Mentok)
-                </p>
-                <p className="text-zinc-500 dark:text-zinc-400">
-                  Cek jalur D+/D- (fake charging) atau komunikasi IC Charger / Tristar.
-                </p>
-              </div>
-              <div className="py-2">
-                <p className="font-mono font-semibold text-zinc-800 dark:text-zinc-200">
-                  9.0V / 12V · 1.5A+
-                </p>
-                <p className="text-zinc-500 dark:text-zinc-400">
-                  Negosiasi Quick Charge / PD normal, baterai &amp; IC cas sehat.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
+        <PowerCurveCanvas
+          history={state.usb.history}
+          maxCurrentScale={3.0}
+          maxVoltScale={12.0}
+          emptyHint="Colokkan kabel charger HP ke port USB Doctor WaveID untuk melihat kurva VBUS & Arus."
+        />
       </div>
     );
   }
 
   // =========================================================================
-  // 2. UNIFIED PSU & MBR SHORT KILLER MENU
+  // 2. UNIFIED PSU & MBR SHORT KILLER MENU (PRESETS INSIDE 2D GEAR ICON)
   // =========================================================================
   if (activeMenu === 'psu-mbr') {
     const isMbrMode = !state.psu.ocpEnabled;
-    const activePresets = isMbrMode ? MBR_RAIL_PRESETS : PSU_RAIL_PRESETS;
 
     return (
-      <div className="space-y-2.5">
+      <div className="mx-auto w-full max-w-[1140px] space-y-3">
         {renderHudModal()}
 
-        <div className="grid grid-cols-1 items-start gap-3.5 xl:grid-cols-12">
-          {/* LEFT 8 COLS: Clean 2D Bench PSU + Live Power Curve in One Glance */}
-          <div className="space-y-3 xl:col-span-8">
-            <BenchPsuFaceplate
-              state={state}
-              onToggleOutput={handleTogglePowerOutputGlobal}
-              onSwitchMode={onSwitchPowerMode}
-              onSetVoltage={(v) => {
-                setCustomVolt(v.toFixed(2));
-                void onSendCommand(`SET_PSU_VOLT:${v.toFixed(2)}`);
-              }}
-              onSetOcp={(a) => {
-                setOcpInput(a.toFixed(1));
-                void onSendCommand(`SET_OCP:${a.toFixed(1)}`);
-              }}
-              onResetOcp={() => void onSendCommand('RESET_OCP')}
-              onOpenHud={() => setHudMode('psu')}
-            />
+        <BenchPsuFaceplate
+          state={state}
+          onToggleOutput={handleTogglePowerOutputGlobal}
+          onSwitchMode={onSwitchPowerMode}
+          onSetVoltage={(v) => {
+            void onSendCommand(`SET_PSU_VOLT:${v.toFixed(2)}`);
+          }}
+          onSetOcp={(a) => {
+            void onSendCommand(`SET_OCP:${a.toFixed(1)}`);
+          }}
+          onResetOcp={() => void onSendCommand('RESET_OCP')}
+          onOpenHud={() => setHudMode('psu')}
+          onSetPwmEnabled={(enabled) => void onSendCommand(enabled ? 'PWM_ON' : 'PWM_OFF')}
+          onSetPwmDur={(ms) => void onSendCommand(`SET_PWM_DUR:${ms}`)}
+          onSetFastCurve={() => void onSendCommand('REC_FAST:PSU:10')}
+          onResetCurve={() => onResetPowerCurve('psu')}
+          onCalDac={() => void onSendCommand('CAL_DAC_AUTO')}
+        />
 
-            {state.psu.ocpTripped && !isMbrMode && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-400 bg-red-50 px-4 py-2.5 dark:border-red-900/70 dark:bg-red-950/50">
-                <div className="flex items-center gap-2.5 text-red-700 dark:text-red-300">
-                  <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <p className="text-xs font-semibold">
-                    OCP Trip (&gt;{state.psu.ocpThreshold.toFixed(1)}A) — Periksa short VBAT/VPH_PWR atau pindah ke Mode MBR.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onSendCommand('RESET_OCP')}
-                  className="min-h-8 rounded-lg bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700"
-                >
-                  Reset OCP (R)
-                </button>
-              </div>
-            )}
-
-            <PowerCurveCanvas
-              history={state.psu.history}
-              maxCurrentScale={isMbrMode ? 5.0 : Math.max(2.0, state.psu.ocpThreshold)}
-              maxVoltScale={Math.max(5.0, state.psu.setVolt + 1)}
-              compact
-              emptyHint={
-                isMbrMode
-                  ? 'Grafik lonjakan arus short MBR akan tampil saat injeksi aktif.'
-                  : 'Aktifkan Output PSU & tekan power HP untuk memantau kurva arus boot mA.'
-              }
-            />
-          </div>
-
-          {/* RIGHT 4 COLS: Rail Presets + Mode-Specific Controls */}
-          <div className="xl:col-span-4">
-            <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-3 dark:border-zinc-800 dark:bg-[#111114]">
-              <h3 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                {isMbrMode ? 'Preset Tegangan Jalur Short HP' : 'Preset Jalur Tegangan HP'}
-              </h3>
-              <div className="grid grid-cols-2 gap-1.5">
-                {activePresets.map((preset) => {
-                  const active = Math.abs(state.psu.setVolt - preset.v) < 0.05;
-                  return (
-                    <button
-                      key={preset.v}
-                      type="button"
-                      onClick={() => {
-                        setCustomVolt(preset.v.toFixed(2));
-                        onSendCommand(`SET_PSU_VOLT:${preset.v.toFixed(2)}`);
-                      }}
-                      className={`flex min-h-9 flex-col items-start justify-center rounded-lg border px-2.5 py-1 text-left transition-colors ${
-                        active
-                          ? isMbrMode
-                            ? 'border-red-600 bg-red-600 text-white'
-                            : 'border-blue-600 bg-blue-600 text-white'
-                          : 'border-zinc-200 bg-[#FAFAFA] text-zinc-800 hover:border-blue-600 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-200'
-                      }`}
-                    >
-                      <span className="font-mono text-xs font-bold tabular-nums">
-                        {preset.v.toFixed(1)} V
-                      </span>
-                      <span
-                        className={`text-[10px] ${
-                          active ? 'text-white/80' : 'text-zinc-500 dark:text-zinc-400'
-                        }`}
-                      >
-                        {preset.tag}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="border-t border-zinc-200 pt-2.5 space-y-2.5 dark:border-zinc-800">
-                <div>
-                  <label className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-300">
-                    Tegangan Custom (1.25 – 30.00 V)
-                  </label>
-                  <div className="mt-1 flex gap-1.5">
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="1.25"
-                      max="30"
-                      value={customVolt}
-                      onChange={(e) => setCustomVolt(e.target.value)}
-                      className="w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-1.5 font-mono text-xs tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const val = Math.min(30, Math.max(1.25, Number(customVolt) || 4.2));
-                        onSendCommand(`SET_PSU_VOLT:${val.toFixed(2)}`);
-                      }}
-                      className="min-h-8 shrink-0 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700"
-                    >
-                      Set V
-                    </button>
-                  </div>
-                </div>
-
-                {!isMbrMode ? (
-                  <div>
-                    <label className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-300">
-                      Batas Proteksi OCP (0.5 – 10.0 A)
-                    </label>
-                    <div className="mt-1 flex gap-1.5">
-                      <input
-                        type="number"
-                        step="0.1"
-                        min="0.5"
-                        max="10"
-                        value={ocpInput}
-                        onChange={(e) => setOcpInput(e.target.value)}
-                        className="w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-1.5 font-mono text-xs tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const val = Math.min(10, Math.max(0.5, Number(ocpInput) || 3.0));
-                          onSendCommand(`SET_OCP:${val.toFixed(1)}`);
-                        }}
-                        className="min-h-8 shrink-0 rounded-lg border border-zinc-200 px-3 text-xs font-semibold text-zinc-800 hover:border-blue-600 dark:border-zinc-800 dark:text-zinc-200"
-                      >
-                        Set A
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    <div>
-                      <p className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-300">
-                        Pola Injeksi MBR
-                      </p>
-                      <div className="mt-1 grid grid-cols-2 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onSendCommand('PWM_OFF')}
-                          className={`min-h-8 rounded-lg border text-xs font-semibold ${
-                            !state.psu.pwmEnabled
-                              ? 'border-blue-600 bg-blue-600 text-white'
-                              : 'border-zinc-200 text-zinc-700 dark:border-zinc-800 dark:text-zinc-300'
-                          }`}
-                        >
-                          DC Kontinu
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onSendCommand('PWM_ON')}
-                          className={`min-h-8 rounded-lg border text-xs font-semibold ${
-                            state.psu.pwmEnabled
-                              ? 'border-blue-600 bg-blue-600 text-white'
-                              : 'border-zinc-200 text-zinc-700 dark:border-zinc-800 dark:text-zinc-300'
-                          }`}
-                        >
-                          Pulse Denyut
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <p className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-300">
-                        Durasi Denyut PWM (ms)
-                      </p>
-                      <div className="mt-1 grid grid-cols-4 gap-1">
-                        {PWM_DURATIONS.map((ms) => (
-                          <button
-                            key={ms}
-                            type="button"
-                            onClick={() => onSendCommand(`SET_PWM_DUR:${ms}`)}
-                            className={`min-h-7 rounded-lg border font-mono text-[10px] tabular-nums ${
-                              state.psu.pwmDur === ms
-                                ? 'border-blue-600 bg-blue-600/10 font-bold text-blue-700 dark:border-blue-400 dark:text-blue-300'
-                                : 'border-zinc-200 text-zinc-700 dark:border-zinc-800 dark:text-zinc-300'
-                            }`}
-                          >
-                            {ms}ms
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-3 gap-1.5 border-t border-zinc-200 pt-2.5 dark:border-zinc-800">
-                <button
-                  type="button"
-                  onClick={() => onSendCommand('REC_FAST:PSU:10')}
-                  className="min-h-8 rounded-lg border border-zinc-200 text-[11px] font-medium text-zinc-800 hover:border-blue-600 dark:border-zinc-800 dark:text-zinc-200"
-                >
-                  Kurva 10Hz
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onResetPowerCurve('psu')}
-                  className="min-h-8 rounded-lg border border-zinc-200 text-[11px] font-medium text-zinc-800 hover:border-zinc-400 dark:border-zinc-800 dark:text-zinc-200"
-                >
-                  Reset Grafik
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSendCommand('CAL_DAC_AUTO')}
-                  className="min-h-8 rounded-lg border border-zinc-200 text-[11px] font-medium text-zinc-800 hover:border-blue-600 dark:border-zinc-800 dark:text-zinc-200"
-                >
-                  Cal DAC
-                </button>
-              </div>
+        {state.psu.ocpTripped && !isMbrMode && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-400 bg-red-50 px-4 py-2.5 dark:border-red-900/70 dark:bg-red-950/50">
+            <div className="flex items-center gap-2.5 text-red-700 dark:text-red-300">
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <p className="text-xs font-semibold">
+                OCP Trip (&gt;{state.psu.ocpThreshold.toFixed(1)}A) — Periksa short VBAT/VPH_PWR atau pindah ke Mode MBR.
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => onSendCommand('RESET_OCP')}
+              className="min-h-8 rounded-lg bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700"
+            >
+              Reset OCP (R)
+            </button>
           </div>
-        </div>
+        )}
 
         <p className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-          Shortcut: [O] Output ON/OFF · [R] Reset OCP · [B] Layar Mikroskop · Scroll mouse pada knob Voltage/OCP untuk ubah ±0.1
+          Shortcut: [O] Output ON/OFF · [R] Reset OCP · [B] Layar Mikroskop · Klik ikon gear di pojok kanan atas panel untuk Preset &amp; Pengaturan
         </p>
       </div>
     );
@@ -801,12 +525,12 @@ export function HpAnalyzerSubViews({
     ].join('\n');
 
     return (
-      <div className="space-y-2.5">
+      <div className="mx-auto w-full max-w-[1240px] space-y-2.5">
         {renderHudModal()}
 
-        {/* Single-Glance Multimeter Cockpit: Left 2D DMM + Right FPC Pinout & Compact Tabbed Logger/Reference */}
-        <div className="grid grid-cols-1 items-start gap-3.5 xl:grid-cols-12">
-          <div className="xl:col-span-5">
+        {/* Single-Glance Multimeter Cockpit: Authentic 352px Handheld DMM + Spacious FPC Pinout & Logger */}
+        <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[352px_minmax(0,1fr)]">
+          <div className="w-full">
             <DigitalMultimeterFaceplate
               state={state}
               holdActive={dmmHold}
@@ -824,11 +548,11 @@ export function HpAnalyzerSubViews({
             />
           </div>
 
-          <div className="space-y-3 xl:col-span-7">
+          <div className="flex min-w-0 flex-col gap-3">
             <FpcPinoutChecker state={state} captureTriggerTick={spaceActionTick} />
 
             {/* Compact Tabbed Bench Card: Catat Titik PCB | Referensi Dioda HP */}
-            <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5 dark:border-zinc-800 dark:bg-[#111114]">
+            <div className="flex flex-1 flex-col space-y-2.5 rounded-xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800 dark:bg-[#111114]">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-2 dark:border-zinc-800">
                 <div className="flex items-center gap-1.5">
                   <button
@@ -977,111 +701,29 @@ export function HpAnalyzerSubViews({
   }
 
   // =========================================================================
-  // 5. SOLDER C210 (2D SUGON/JBC MICRO-SOLDERING STATION)
+  // 5. SOLDER C210 (2D SUGON/JBC STATION + PRESETS INSIDE GEAR ICON)
   // =========================================================================
   if (activeMenu === 'solder') {
     return (
-      <div className="grid grid-cols-1 items-start gap-3.5 xl:grid-cols-12">
-        <div className="space-y-3 xl:col-span-8">
-          <SolderStationFaceplate
-            state={state}
-            onSetTemp={(tempC) => {
-              setSolderTargetInput(String(tempC));
-              void onSendCommand(`SET_SOLDER_TEMP:${tempC}`);
-            }}
-            onToggleBoost={() =>
-              void onSendCommand(
-                state.solder.boost ? 'SET_SOLDER_BOOST:OFF' : 'SET_SOLDER_BOOST:ON'
-              )
-            }
-            onBypassCooldown={() => void onSendCommand('BYPASS_COOLDOWN')}
-          />
+      <div className="mx-auto w-full max-w-[1060px] space-y-2.5">
+        <SolderStationFaceplate
+          state={state}
+          onSetTemp={(tempC) => {
+            void onSendCommand(`SET_SOLDER_TEMP:${tempC}`);
+          }}
+          onToggleBoost={() =>
+            void onSendCommand(
+              state.solder.boost ? 'SET_SOLDER_BOOST:OFF' : 'SET_SOLDER_BOOST:ON'
+            )
+          }
+          onBypassCooldown={() => void onSendCommand('BYPASS_COOLDOWN')}
+          onSetPolicy={(policy) => void onSendCommand(`SET_SOLDER_POLICY:${policy}`)}
+          onSetProfile={(prof) => void onSendCommand(`SET_SOLDER_PROFILE:${prof}`)}
+        />
 
-          <SolderThermalCanvas
-            history={state.solder.history}
-            targetTemp={state.solder.setTempC}
-            compact
-          />
-        </div>
-
-        <div className="xl:col-span-4">
-          <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-3 dark:border-zinc-800 dark:bg-[#111114]">
-            <h3 className="font-display text-sm font-semibold text-zinc-950 dark:text-zinc-50">
-              Preset Suhu &amp; Profil PID Station
-            </h3>
-
-            <div className="grid grid-cols-3 gap-1.5">
-              {SOLDER_PRESETS.map((temp) => (
-                <button
-                  key={temp}
-                  type="button"
-                  onClick={() => {
-                    setSolderTargetInput(String(temp));
-                    onSendCommand(`SET_SOLDER_TEMP:${temp}`);
-                  }}
-                  className="min-h-8 rounded-lg border border-zinc-200 font-mono text-xs text-zinc-700 hover:border-blue-600 dark:border-zinc-800 dark:text-zinc-300"
-                >
-                  {temp}°C
-                </button>
-              ))}
-            </div>
-
-            <div className="flex gap-2 border-t border-zinc-200 pt-2.5 dark:border-zinc-800">
-              <input
-                type="number"
-                min="150"
-                max="450"
-                value={solderTargetInput}
-                onChange={(e) => setSolderTargetInput(e.target.value)}
-                className="w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-1.5 font-mono text-xs tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const val = Math.min(450, Math.max(150, Number(solderTargetInput) || 300));
-                  onSendCommand(`SET_SOLDER_TEMP:${val}`);
-                }}
-                className="min-h-8 shrink-0 rounded-lg bg-blue-600 px-3.5 text-xs font-semibold text-white hover:bg-blue-700"
-              >
-                Set °C
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5 border-t border-zinc-200 pt-2.5 dark:border-zinc-800">
-              {(['PAGE_ONLY', 'AUTO_RUN'] as const).map((policy) => (
-                <button
-                  key={policy}
-                  type="button"
-                  onClick={() => onSendCommand(`SET_SOLDER_POLICY:${policy}`)}
-                  className={`min-h-8 rounded-lg border text-[11px] font-semibold ${
-                    state.solder.policyName === policy
-                      ? 'border-blue-600 bg-blue-600/10 text-blue-700 dark:border-blue-400 dark:text-blue-300'
-                      : 'border-zinc-200 text-zinc-600 dark:border-zinc-800 dark:text-zinc-400'
-                  }`}
-                >
-                  {policy === 'PAGE_ONLY' ? 'Hanya Halaman' : 'Auto Run'}
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-3 gap-1.5">
-              {(['LOW', 'MID', 'HIGH'] as const).map((prof) => (
-                <button
-                  key={prof}
-                  type="button"
-                  onClick={() => onSendCommand(`SET_SOLDER_PROFILE:${prof}`)}
-                  className={`min-h-8 rounded-lg border font-mono text-xs font-semibold ${
-                    state.solder.profileName === prof
-                      ? 'border-blue-600 bg-blue-600 text-white'
-                      : 'border-zinc-200 text-zinc-700 dark:border-zinc-800 dark:text-zinc-300'
-                  }`}
-                >
-                  {prof}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+        <p className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+          Klik ikon gear di pojok kanan atas panel Solder C210 untuk Preset Suhu, Kebijakan Pemanas, dan Profil PID
+        </p>
       </div>
     );
   }
@@ -1091,14 +733,65 @@ export function HpAnalyzerSubViews({
   // =========================================================================
   if (activeMenu === 'speaker') {
     return (
-      <SpeakerGeneratorFaceplate
-        toneFreq={toneFreq}
-        toneDur={toneDur}
-        onChangeFreq={setToneFreq}
-        onChangeDur={setToneDur}
-        onActivateMode={() => void onSendCommand('SET_MODE_SPK_TESTER')}
-        onPlayTone={(freq, durMs) => void onSendCommand(`PLAY_TONE:${freq},${durMs}`)}
-      />
+      <div className="mx-auto grid w-full max-w-[1200px] grid-cols-1 items-stretch gap-4 xl:grid-cols-12">
+        <div className="xl:col-span-8">
+          <SpeakerGeneratorFaceplate
+            toneFreq={toneFreq}
+            toneDur={toneDur}
+            onChangeFreq={setToneFreq}
+            onChangeDur={setToneDur}
+            onActivateMode={() => void onSendCommand('SET_MODE_SPK_TESTER')}
+            onPlayTone={(freq, durMs) => void onSendCommand(`PLAY_TONE:${freq},${durMs}`)}
+          />
+        </div>
+
+        <div className="xl:col-span-4">
+          <div className="flex h-full flex-col justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-4 text-xs dark:border-zinc-800 dark:bg-[#111114]">
+            <div className="space-y-2.5">
+              <h3 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                Panduan Uji Speaker &amp; Earpiece HP
+              </h3>
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                <div className="py-2">
+                  <p className="font-mono font-semibold text-zinc-800 dark:text-zinc-200">
+                    250 Hz · Uji Membran &amp; Kisi
+                  </p>
+                  <p className="text-zinc-500 dark:text-zinc-400">
+                    Mendeteksi membran speaker sobek, serbuk besi, atau casing getar.
+                  </p>
+                </div>
+                <div className="py-2">
+                  <p className="font-mono font-semibold text-zinc-800 dark:text-zinc-200">
+                    500 Hz – 1 kHz · Earpiece (24–32 Ω)
+                  </p>
+                  <p className="text-zinc-500 dark:text-zinc-400">
+                    Cek kejernihan suara telepon dan penyumbatan debu di jaring earpiece.
+                  </p>
+                </div>
+                <div className="py-2">
+                  <p className="font-mono font-semibold text-zinc-800 dark:text-zinc-200">
+                    2 kHz – 3 kHz · Buzzer (4–8 Ω)
+                  </p>
+                  <p className="text-zinc-500 dark:text-zinc-400">
+                    Menguji suara pecah/sember di nada tinggi. Jika bisu total, cek Ohm spul speaker.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 border-t border-zinc-200 pt-3 font-mono text-[10px] dark:border-zinc-800">
+              <div className="rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-2 dark:border-zinc-800 dark:bg-[#09090B]">
+                <p className="text-zinc-500">BUZZER NORMAL</p>
+                <p className="mt-0.5 font-bold text-zinc-900 dark:text-zinc-100">4 – 8 Ω</p>
+              </div>
+              <div className="rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-2 dark:border-zinc-800 dark:bg-[#09090B]">
+                <p className="text-zinc-500">EARPIECE NORMAL</p>
+                <p className="mt-0.5 font-bold text-zinc-900 dark:text-zinc-100">24 – 32 Ω</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -1106,7 +799,7 @@ export function HpAnalyzerSubViews({
   // 7. PENGATURAN ALAT (2D WAVEID V3 MAINBOARD + KONFIGURASI & CONSOLE)
   // =========================================================================
   return (
-    <div className="space-y-3">
+    <div className="mx-auto w-full max-w-[1240px] space-y-3">
       <HardwareSettingFaceplate
         state={state}
         ledBright={ledBright}
@@ -1118,9 +811,9 @@ export function HpAnalyzerSubViews({
         }}
       />
 
-      <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-stretch gap-3.5 lg:grid-cols-12">
         <div className="lg:col-span-7">
-          <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-3 dark:border-zinc-800 dark:bg-[#111114]">
+          <div className="flex h-full flex-col justify-between space-y-3 rounded-xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800 dark:bg-[#111114]">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-2.5 dark:border-zinc-800">
               <div className="flex items-center gap-2">
                 <Settings className="h-4 w-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
@@ -1286,7 +979,7 @@ export function HpAnalyzerSubViews({
           </div>
         </div>
 
-        <div className="space-y-3 lg:col-span-5">
+        <div className="flex flex-col gap-3 lg:col-span-5">
           <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5 dark:border-zinc-800 dark:bg-[#111114]">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
@@ -1385,7 +1078,7 @@ export function HpAnalyzerSubViews({
             </div>
           </div>
 
-          <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2 dark:border-zinc-800 dark:bg-[#111114]">
+          <div className="flex flex-1 flex-col space-y-2 rounded-xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800 dark:bg-[#111114]">
             <h3 className="font-display text-xs font-semibold text-zinc-900 dark:text-zinc-100">
               Konsol Serial Langsung
             </h3>
@@ -1414,7 +1107,7 @@ export function HpAnalyzerSubViews({
                 <span>Kirim</span>
               </button>
             </form>
-            <div className="max-h-24 overflow-y-auto rounded-lg border border-zinc-800 bg-[#07090E] p-2.5 font-mono text-[11px] leading-relaxed text-zinc-300">
+            <div className="min-h-24 max-h-44 flex-1 overflow-y-auto rounded-lg border border-zinc-800 bg-[#07090E] p-2.5 font-mono text-[11px] leading-relaxed text-zinc-300">
               {state.rawLog.length === 0 ? (
                 <span className="text-zinc-500">Belum ada balasan serial...</span>
               ) : (

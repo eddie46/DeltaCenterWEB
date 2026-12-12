@@ -58,9 +58,9 @@ export function SpeakerGeneratorFaceplate({
   };
 
   return (
-    <div className="overflow-hidden rounded-2xl border-2 border-zinc-700 bg-gradient-to-b from-[#232934] via-[#1B2029] to-[#13171F] text-zinc-100 shadow-lg">
+    <div className="flex h-full flex-col overflow-hidden rounded-2xl border-2 border-zinc-700 bg-gradient-to-b from-[#232934] via-[#1B2029] to-[#13171F] text-zinc-100 shadow-lg">
       {/* Top Engraved Nameplate Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-700/80 bg-[#161B23] px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-700/80 bg-[#161B23] px-3.5 py-2">
         <div className="flex items-center gap-2.5">
           <span
             className="h-2.5 w-2.5 rounded-full border border-zinc-500 bg-zinc-700"
@@ -83,10 +83,10 @@ export function SpeakerGeneratorFaceplate({
       </div>
 
       {/* Main Front Faceplate Grid */}
-      <div className="grid grid-cols-1 gap-5 p-4 sm:p-5 lg:grid-cols-12">
-        {/* Left: Recessed OLED Sine-Wave Window + Frequency Presets (7 cols) */}
-        <div className="space-y-4 lg:col-span-7">
-          <div className="overflow-hidden rounded-xl border-2 border-zinc-900 bg-[#05080D] p-4 shadow-inner">
+      <div className="grid flex-1 grid-cols-1 items-stretch gap-3.5 p-3 sm:p-3.5 lg:grid-cols-[minmax(0,1fr)_300px]">
+        {/* Left: Recessed OLED Sine-Wave Window + Frequency Presets */}
+        <div className="flex min-w-0 flex-col justify-between gap-3">
+          <div className="flex flex-1 flex-col justify-between overflow-hidden rounded-xl border-2 border-zinc-900 bg-[#05080D] p-3.5 shadow-inner">
             <div className="flex items-center justify-between border-b border-zinc-800/90 pb-2 font-mono text-[10px] text-zinc-400">
               <span className="font-bold text-cyan-400">SINE WAVE · AF OUT</span>
               <span className="tabular-nums">
@@ -169,34 +169,34 @@ export function SpeakerGeneratorFaceplate({
           </div>
         </div>
 
-        {/* Right: Giant Scrollable Tuning Dial + Play Trigger + Terminals & Speaker Grille (5 cols) */}
-        <div className="flex flex-col justify-between gap-4 rounded-xl border border-zinc-800 bg-[#171C25] p-4 lg:col-span-5">
+        {/* Right: Scrollable Tuning Dial + Play Trigger + Terminals & Speaker Grille */}
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-zinc-800 bg-[#171C25] p-3">
           {/* Scrollable Frequency Tuning Dial */}
           <div
             onWheel={handleDialWheel}
-            className="flex flex-col items-center rounded-xl border border-zinc-800 bg-[#10141C] p-3.5"
+            className="flex flex-col items-center rounded-xl border border-zinc-800 bg-[#10141C] p-3"
             title="Scroll mouse untuk putar frekuensi ±50 Hz"
           >
-            <span className="font-mono text-[10px] font-bold tracking-wider text-zinc-400">
+            <span className="font-mono text-[9px] font-bold tracking-wider text-zinc-400">
               FREQUENCY TUNING (SCROLL ±50Hz)
             </span>
 
-            <div className="mt-3 flex items-center gap-4">
+            <div className="mt-2.5 flex items-center gap-3.5">
               <button
                 type="button"
                 onClick={() => stepFreq(-50)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-800 text-zinc-200 hover:border-cyan-400"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-800 text-zinc-200 hover:border-cyan-400"
                 aria-label="Kurangi frekuensi 50 Hz"
               >
-                <Minus className="h-4 w-4" />
+                <Minus className="h-3.5 w-3.5" />
               </button>
 
-              <div className="relative flex h-24 w-24 items-center justify-center rounded-full border-2 border-zinc-600 bg-gradient-to-b from-zinc-700 via-zinc-800 to-zinc-900 shadow-lg">
+              <div className="relative flex h-20 w-20 items-center justify-center rounded-full border-2 border-zinc-600 bg-gradient-to-b from-zinc-700 via-zinc-800 to-zinc-900 shadow-lg">
                 <span
-                  className="absolute inset-2 rounded-full border border-zinc-600/70"
+                  className="absolute inset-1.5 rounded-full border border-zinc-600/70"
                   style={{ transform: `rotate(${dialDeg}deg)` }}
                 >
-                  <span className="mx-auto mt-1 block h-4 w-1.5 rounded-full bg-cyan-400" />
+                  <span className="mx-auto mt-1 block h-3.5 w-1 rounded-full bg-cyan-400" />
                 </span>
                 <span className="font-mono text-xs font-bold text-cyan-300 tabular-nums">
                   {toneFreq}
@@ -206,10 +206,10 @@ export function SpeakerGeneratorFaceplate({
               <button
                 type="button"
                 onClick={() => stepFreq(50)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-800 text-zinc-200 hover:border-cyan-400"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-800 text-zinc-200 hover:border-cyan-400"
                 aria-label="Tambah frekuensi 50 Hz"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-3.5 w-3.5" />
               </button>
             </div>
 
