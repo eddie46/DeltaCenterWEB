@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="id" class="scroll-smooth">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Delta Center Web</title>
+    <meta
+      name="description"
+      content="Selamat datang di Delta Center Web — portal profil, galeri proyek tersinkronisasi GitHub, blog tutorial, dan analitik yang dioptimalkan untuk Vercel."
+    />
+    <meta property="og:title" content="Delta Center Web" />
+    <meta
+      property="og:description"
+      content="Selamat datang di Delta Center Web — portal profil, galeri proyek tersinkronisasi GitHub, blog tutorial, dan analitik yang dioptimalkan untuk Vercel."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem('portfolio_theme');
+          var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (stored === 'dark' || (!stored && prefersDark)) {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[#FAFAFA] text-zinc-900 antialiased selection:bg-blue-600/15 selection:text-blue-700 dark:bg-[#09090B] dark:text-zinc-100 dark:selection:bg-blue-500/25 dark:selection:text-blue-300">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
