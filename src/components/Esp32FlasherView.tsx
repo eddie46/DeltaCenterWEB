@@ -51,7 +51,7 @@ type WebSerialPort = {
   close: () => Promise<void>;
   readable: ReadableStream<Uint8Array> | null;
   writable: WritableStream<Uint8Array> | null;
-  getInfo: () => Record<string, unknown>;
+  getInfo: () => { usbVendorId?: number; usbProductId?: number };
   setSignals: (signals: {
     dataTerminalReady?: boolean;
     requestToSend?: boolean;
