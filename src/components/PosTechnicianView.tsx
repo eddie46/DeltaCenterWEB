@@ -5,6 +5,8 @@ import {
   Boxes,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
   Copy,
   Download,
@@ -61,6 +63,16 @@ import type {
   StockItem,
 } from '../types/pos';
 import { PosAuthGate } from './PosAuthGate';
+import { PosThermalReceipt } from './PosThermalReceipt';
+import {
+  buildSampleReceipt,
+  loadPrinterSettings,
+  printEscPosReceipt,
+  savePrinterSettings,
+  triggerBrowserThermalPrint,
+  type ThermalPrinterSettings,
+  type ThermalReceiptData,
+} from '../lib/thermalPrinter';
 import { PosBerandaView, type PosSection } from './PosBerandaView';
 import { PosIntakeTab } from './PosIntakeTab';
 import { PosPurchaseOrderTab } from './PosPurchaseOrderTab';
@@ -431,6 +443,18 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   const [transactions, setTransactions] = useState<SavedTransaction[]>([]);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [printNotice, setPrintNotice] = useState<string | null>(null);
+  const [printError, setPrintError] = useState<string | null>(null);
+  const [printerSettings, setPrinterSettings] = useState<ThermalPrinterSettings>(
+    () => loadPrinterSettings()
+  );
+  const [printingReceipt, setPrintingReceipt] =
+    useState<ThermalReceiptData | null>(null);
+  const [showCustomItem, setShowCustomItem] = useState(false);
+  const [showOrderExtra, setShowOrderExtra] = useState(false);
+  const [showDiscountAndDp, setShowDiscountAndDp] = useState(false);
+
+  const isSimpleMode = businessType !== 'service';
 
   // Refs keep synchronous snapshots for StrictMode-safe cloud diff writes
   const intakeRef = useRef<IntakeRecord[]>(intakeRecords);
@@ -735,11 +759,15 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     }
   };
 
-  const handleReconnectSheets = async () => {
+  const handleReconnectSheets = async (forceConsent = false) => {
     setIsSheetBusy(true);
     setSyncError(null);
     try {
-      const result = await googleSignIn(getRememberMePreference(), true);
+      const result = await googleSignIn(
+        getRememberMePreference(),
+        forceConsent,
+        user?.email || undefined
+      );
       setAccessToken(result.accessToken);
       showSyncNotice('Koneksi Google Sheets aktif. Anda siap memuat atau menyimpan data toko.');
     } catch (err: unknown) {
@@ -1236,10 +1264,106 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     return lines.join('\n');
   };
 
+  const handleChangePrinterSettings = (next: ThermalPrinterSettings) => {
+    setPrinterSettings(next);
+    savePrinterSettings(next);
+  };
+
+  const buildThermalReceiptData = (tx: {
+    invoiceNo: string;
+    createdAt?: string;
+    customerName: string;
+    deviceKind: DeviceKind;
+    deviceDetail: string;
+    warranty: string;
+    paymentMethod: PaymentMethod;
+    paymentStatus: PaymentStatus;
+    items: CartItem[];
+    subtotal: number;
+    discount: number;
+    total: number;
+    paidAmount: number;
+    remainingBalance: number;
+  }): ThermalReceiptData => {
+    const detail = tx.deviceDetail.trim();
+    const metaValue =
+      detail && detail !== '-' ? `${tx.deviceKind} - ${detail}` : tx.deviceKind;
+    return {
+      shopName: shopSettings.shopName,
+      receiptTitle: preset.receiptTitle,
+      address: shopSettings.address,
+      phone: shopSettings.phone,
+      invoiceNo: tx.invoiceNo,
+      createdAt: tx.createdAt,
+      customerName: tx.customerName.trim() || preset.cashierDefaultCustomer,
+      metaLabel: preset.kindLabel,
+      metaValue,
+      warrantyLabel: preset.showWarrantyField ? tx.warranty : undefined,
+      paymentMethod: tx.paymentMethod,
+      paymentStatus: tx.paymentStatus,
+      items: tx.items,
+      subtotal: tx.subtotal,
+      discount: tx.discount,
+      total: tx.total,
+      paidAmount: tx.paidAmount,
+      remainingBalance: tx.remainingBalance,
+      footer: shopSettings.receiptFooter,
+    };
+  };
+
+  const triggerPrintReceipt = async (
+    data: ThermalReceiptData,
+    options?: { throwOnError?: boolean }
+  ) => {
+    setPrintError(null);
+    setPrintNotice(null);
+    setPrintingReceipt(data);
+
+    if (printerSettings.mode === 'bluetooth' || printerSettings.mode === 'usb') {
+      try {
+        await printEscPosReceipt(data, printerSettings);
+        setPrintNotice(
+          `Struk ${data.invoiceNo} dikirim ke printer ${
+            printerSettings.mode === 'bluetooth' ? 'Bluetooth' : 'USB'
+          }.`
+        );
+        setTimeout(() => setPrintNotice(null), 4000);
+        return;
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Gagal mencetak langsung ke printer thermal.';
+        if (options?.throwOnError) {
+          throw new Error(msg);
+        }
+        setPrintError(`${msg} Gunakan mode Browser atau hubungkan ulang di Pengaturan.`);
+        setTimeout(() => setPrintError(null), 6000);
+        return;
+      }
+    }
+
+    triggerBrowserThermalPrint(printerSettings.paperWidth);
+  };
+
+  const handleTestPrint = async () => {
+    const sample = buildSampleReceipt(
+      shopSettings.shopName,
+      shopSettings.phone,
+      shopSettings.address,
+      shopSettings.receiptFooter,
+      preset.receiptTitle
+    );
+    await triggerPrintReceipt(sample, { throwOnError: true });
+  };
+
   const handleSaveTransaction = () => {
     if (cart.length === 0) return;
+    const autoFullPaid = isSimpleMode && paymentStatus === 'Lunas' && paidNum === 0;
+    const effectivePaid = autoFullPaid ? total : paidNum;
+    const effectiveRemaining = Math.max(0, total - effectivePaid);
     const effectiveStatus: PaymentStatus =
-      remainingBalance > 0 ? 'DP' : paymentStatus;
+      effectiveRemaining > 0 ? 'DP' : paymentStatus;
 
     const record: SavedTransaction = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1256,8 +1380,8 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
       subtotal,
       discount,
       total,
-      paidAmount: paidNum,
-      remainingBalance: effectiveStatus === 'DP' ? remainingBalance : 0,
+      paidAmount: effectivePaid,
+      remainingBalance: effectiveStatus === 'DP' ? effectiveRemaining : 0,
     };
 
     // Deduct sold spareparts from Stock automatically
@@ -1293,6 +1417,9 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     if (linkedSheet) setHasUnsyncedChanges(true);
     setSavedNotice(`Nota ${record.invoiceNo} berhasil disimpan ke riwayat.`);
     trackEvent('outbound_click', `POS Simpan Nota ${record.invoiceNo}`);
+    if (printerSettings.autoPrintAfterSave) {
+      void triggerPrintReceipt(buildThermalReceiptData(record));
+    }
     setInvoiceNo(generateInvoiceNumber());
     setTimeout(() => setSavedNotice(null), 4000);
   };
@@ -1472,12 +1599,15 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   const isSuperAdmin = user.role === 'super_admin';
   const isStoreAdmin = user.role === 'admin_toko';
   const isEmployee = user.role === 'pengguna';
+  const needsReconnect = Boolean(linkedSheet) && !accessToken;
   const showSheetsBanner =
     !isSuperAdmin &&
     activeSection !== 'pengaturan' &&
-    ((isStoreAdmin && !linkedSheet) || (Boolean(linkedSheet) && hasUnsyncedChanges));
+    ((isStoreAdmin && !linkedSheet) ||
+      (isStoreAdmin && needsReconnect) ||
+      (Boolean(linkedSheet) && hasUnsyncedChanges));
 
-  const statusBanner = (cloudError || showSheetsBanner) && (
+  const statusBanner = (cloudError || (activeSection !== 'pengaturan' && (syncError || syncNotice)) || showSheetsBanner) && (
     <div className="no-print space-y-2">
       {cloudError && (
         <div
@@ -1497,6 +1627,42 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           </button>
         </div>
       )}
+      {activeSection !== 'pengaturan' && syncError && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs leading-relaxed text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{syncError}</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-3">
+            {linkedSheet && !accessToken && (
+              <button
+                type="button"
+                disabled={isSheetBusy}
+                onClick={() => void handleReconnectSheets(true)}
+                className="font-semibold text-red-800 underline hover:no-underline dark:text-red-200"
+              >
+                Berikan Ulang Izin
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSyncError(null)}
+              className="font-semibold text-red-700 hover:underline dark:text-red-300"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
+      {activeSection !== 'pengaturan' && syncNotice && !syncError && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+          <span>{syncNotice}</span>
+        </div>
+      )}
       {showSheetsBanner && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
           <div className="flex items-center gap-2">
@@ -1504,16 +1670,50 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
             <span>
               {!linkedSheet
                 ? 'Hubungkan Google Sheets toko Anda agar data servis, stok, PO, dan nota tersimpan di Drive toko sendiri.'
-                : `Ada perubahan lokal yang belum disimpan ke Google Sheets "${linkedSheet.title}".`}
+                : needsReconnect
+                  ? hasUnsyncedChanges
+                    ? `Ada perubahan belum tersimpan. Aktifkan ulang koneksi ke "${linkedSheet.title}".`
+                    : `Google Sheets "${linkedSheet.title}" belum aktif di sesi ini.`
+                  : `Ada perubahan lokal yang belum disimpan ke Google Sheets "${linkedSheet.title}".`}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setActiveSection('pengaturan')}
-            className="shrink-0 font-semibold text-blue-700 hover:underline dark:text-blue-300"
-          >
-            {!linkedSheet ? 'Hubungkan Sheets' : 'Buka Pengaturan'}
-          </button>
+          {!linkedSheet ? (
+            <button
+              type="button"
+              onClick={() => setActiveSection('pengaturan')}
+              className="shrink-0 font-semibold text-blue-700 hover:underline dark:text-blue-300"
+            >
+              Hubungkan Sheets
+            </button>
+          ) : needsReconnect ? (
+            <button
+              type="button"
+              disabled={isSheetBusy}
+              onClick={() => void handleReconnectSheets(false)}
+              className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap"
+            >
+              {isSheetBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>Sambungkan Sheets</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={isSheetBusy}
+              onClick={() => void handlePushToSheets()}
+              className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50 whitespace-nowrap"
+            >
+              {isSheetBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>Simpan ke Sheets</span>
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -1642,20 +1842,36 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   };
 
   const IntakeIcon = businessType === 'fnb' ? UtensilsCrossed : Wrench;
+  const stockNavLabel =
+    businessType === 'fnb'
+      ? 'Menu'
+      : businessType === 'retail'
+        ? 'Produk'
+        : preset.stockTabLabel;
   const allNavItems: Array<{
     id: Exclude<PosSection, 'beranda'>;
     label: string;
     icon: typeof Wrench;
-  }> = [
-    ...(preset.showIntakeTab
-      ? [{ id: 'service' as const, label: preset.intakeTabLabel, icon: IntakeIcon }]
-      : []),
-    { id: 'kasir', label: 'Kasir', icon: Receipt },
-    { id: 'stok', label: preset.stockTabLabel, icon: Boxes },
-    { id: 'po', label: 'PO', icon: ClipboardList },
-    { id: 'riwayat', label: 'History / Rekap', icon: History },
-    { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
-  ];
+  }> = isSimpleMode
+    ? [
+        { id: 'kasir', label: 'Kasir', icon: Receipt },
+        ...(preset.showIntakeTab
+          ? [{ id: 'service' as const, label: preset.intakeTabLabel, icon: IntakeIcon }]
+          : []),
+        { id: 'stok', label: stockNavLabel, icon: Boxes },
+        { id: 'riwayat', label: 'Riwayat', icon: History },
+        { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
+      ]
+    : [
+        ...(preset.showIntakeTab
+          ? [{ id: 'service' as const, label: preset.intakeTabLabel, icon: IntakeIcon }]
+          : []),
+        { id: 'kasir', label: 'Kasir', icon: Receipt },
+        { id: 'stok', label: stockNavLabel, icon: Boxes },
+        { id: 'po', label: 'PO', icon: ClipboardList },
+        { id: 'riwayat', label: 'History / Rekap', icon: History },
+        { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
+      ];
   const navItems = isEmployee
     ? allNavItems.filter((item) => item.id !== 'po')
     : allNavItems;
@@ -1742,6 +1958,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           businessType={businessType}
           canManage={isStoreAdmin}
           onItemsChange={handleStockItemsChange}
+          onOpenPo={isStoreAdmin ? () => setActiveSection('po') : undefined}
         />
       ) : activeSection === 'po' && isStoreAdmin ? (
         <PosPurchaseOrderTab
@@ -1779,6 +1996,9 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           onPushToSheets={handlePushToSheets}
           onUnlinkSheet={handleUnlinkSheet}
           onLogout={handleLogout}
+          printerSettings={printerSettings}
+          onChangePrinterSettings={handleChangePrinterSettings}
+          onTestPrint={handleTestPrint}
         />
       ) : activeSection === 'kasir' ? (
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
@@ -1837,97 +2057,144 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
             </div>
 
             {/* Catalog Grid */}
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {filteredCatalog.map((service) => {
-                const isOutOfStock =
-                  typeof service.stockQty === 'number' && service.stockQty <= 0;
-                return (
+            {filteredCatalog.length === 0 ? (
+              <div className="rounded-2xl border border-zinc-200 bg-white px-6 py-12 text-center dark:border-zinc-800 dark:bg-[#111114]">
+                <p className="font-display text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                  {stockItems.length === 0 && isSimpleMode
+                    ? `Belum ada ${preset.stockItemUnitLabel} di katalog`
+                    : `Tidak ada ${preset.stockItemUnitLabel} yang cocok`}
+                </p>
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  {stockItems.length === 0 && isSimpleMode
+                    ? isStoreAdmin
+                      ? `Tambahkan ${preset.stockItemUnitLabel} dulu agar bisa langsung dipilih di kasir.`
+                      : `Minta pemilik toko menambahkan daftar ${preset.stockItemUnitLabel}.`
+                    : 'Coba ubah kata kunci pencarian atau pilih kategori lain.'}
+                </p>
+                {stockItems.length === 0 && isSimpleMode && isStoreAdmin && (
                   <button
-                    key={service.id}
                     type="button"
-                    disabled={isOutOfStock}
-                    onClick={() =>
-                      addItemToCart(
-                        service.name,
-                        service.category,
-                        service.price,
-                        service.stockItemId
-                      )
-                    }
-                    className="group flex min-h-20 flex-col justify-between rounded-xl border border-zinc-200 bg-white p-4 text-left transition-colors hover:border-blue-600 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-zinc-800 dark:bg-[#111114] dark:hover:border-blue-400"
+                    onClick={() => setActiveSection('stok')}
+                    className="mt-4 inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
                   >
-                    <div>
-                      <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                        {service.category}
-                        {typeof service.stockQty === 'number' &&
-                          ` · Stok ${service.stockQty}`}
-                      </p>
-                      <p className="mt-1 text-sm font-semibold text-zinc-900 transition-colors group-hover:text-blue-600 dark:text-zinc-100 dark:group-hover:text-blue-400">
-                        {service.name}
-                      </p>
-                    </div>
-                    <p className="mt-2.5 font-mono text-xs font-medium text-zinc-700 tabular-nums dark:text-zinc-300">
-                      {formatRupiah(service.price)}
-                    </p>
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <span>Tambah {businessType === 'fnb' ? 'Menu' : 'Produk'}</span>
                   </button>
-                );
-              })}
-            </div>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {filteredCatalog.map((service) => {
+                  const isOutOfStock =
+                    typeof service.stockQty === 'number' && service.stockQty <= 0;
+                  return (
+                    <button
+                      key={service.id}
+                      type="button"
+                      disabled={isOutOfStock}
+                      onClick={() =>
+                        addItemToCart(
+                          service.name,
+                          service.category,
+                          service.price,
+                          service.stockItemId
+                        )
+                      }
+                      className="group flex min-h-22 flex-col justify-between rounded-xl border border-zinc-200 bg-white p-4 text-left transition-colors hover:border-blue-600 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-zinc-800 dark:bg-[#111114] dark:hover:border-blue-400"
+                    >
+                      <div>
+                        <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                          {service.category}
+                          {typeof service.stockQty === 'number' &&
+                            ` · Sisa ${service.stockQty}`}
+                        </p>
+                        <p className="mt-1 text-sm font-semibold text-zinc-900 transition-colors group-hover:text-blue-600 dark:text-zinc-100 dark:group-hover:text-blue-400">
+                          {service.name}
+                        </p>
+                      </div>
+                      <p className="mt-2.5 font-mono text-sm font-semibold text-zinc-900 tabular-nums dark:text-zinc-100">
+                        {formatRupiah(service.price)}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-            {/* Custom Item Form */}
-            <div className="border-t border-zinc-200 pt-6 dark:border-zinc-800">
-              <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                {businessType === 'service'
-                  ? 'Tambah Jasa / Sparepart Kustom'
-                  : `Tambah ${preset.cashierItemLabel} Kustom`}
-              </p>
-              <form
-                onSubmit={handleAddCustomItem}
-                className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-12"
-              >
-                <input
-                  type="text"
-                  value={customName}
-                  onChange={(e) => setCustomName(e.target.value)}
-                  placeholder={
-                    businessType === 'fnb'
-                      ? 'Contoh: Kopi Tubruk / Extra Topping'
-                      : businessType === 'retail'
-                        ? 'Contoh: Kantong Belanja / Produk Custom'
-                        : 'Contoh: Ganti LCD MacBook Air M1'
-                  }
-                  className="min-h-10 rounded-lg border border-zinc-200 bg-white px-3 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none sm:col-span-5 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
-                />
-                <select
-                  aria-label="Kategori item kustom"
-                  value={customCategory}
-                  onChange={(e) => setCustomCategory(e.target.value)}
-                  className="min-h-10 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none sm:col-span-3 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
-                >
-                  {cashierCategories
-                    .filter((cat) => cat !== 'Semua')
-                    .map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                </select>
-                <input
-                  type="number"
-                  min="0"
-                  value={customPrice}
-                  onChange={(e) => setCustomPrice(e.target.value)}
-                  placeholder="Harga (Rp)"
-                  className="min-h-10 rounded-lg border border-zinc-200 bg-white px-3 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none sm:col-span-2 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
-                />
+            {/* Custom Item Form (collapsible in simple mode for F&B/Retail) */}
+            <div className="border-t border-zinc-200 pt-5 dark:border-zinc-800">
+              {isSimpleMode ? (
                 <button
-                  type="submit"
-                  className="inline-flex min-h-10 items-center justify-center gap-1 rounded-lg bg-zinc-900 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-600 sm:col-span-2 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-blue-400"
+                  type="button"
+                  onClick={() => setShowCustomItem((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-600 transition-colors hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
                 >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Tambah</span>
+                  {showCustomItem ? (
+                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    {showCustomItem
+                      ? `Tutup form ${preset.cashierItemLabel.toLowerCase()} manual`
+                      : `Tambah ${preset.cashierItemLabel.toLowerCase()} manual`}
+                  </span>
                 </button>
-              </form>
+              ) : (
+                <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                  Tambah Jasa / Sparepart Kustom
+                </p>
+              )}
+
+              {(!isSimpleMode || showCustomItem) && (
+                <form
+                  onSubmit={handleAddCustomItem}
+                  className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-12"
+                >
+                  <input
+                    type="text"
+                    value={customName}
+                    onChange={(e) => setCustomName(e.target.value)}
+                    placeholder={
+                      businessType === 'fnb'
+                        ? 'Contoh: Kopi Tubruk / Extra Topping'
+                        : businessType === 'retail'
+                          ? 'Contoh: Kantong Belanja / Produk Custom'
+                          : 'Contoh: Ganti LCD MacBook Air M1'
+                    }
+                    className="min-h-10 rounded-lg border border-zinc-200 bg-white px-3 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none sm:col-span-5 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
+                  />
+                  <select
+                    aria-label="Kategori item kustom"
+                    value={customCategory}
+                    onChange={(e) => setCustomCategory(e.target.value)}
+                    className="min-h-10 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none sm:col-span-3 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
+                  >
+                    {cashierCategories
+                      .filter((cat) => cat !== 'Semua')
+                      .map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                  </select>
+                  <input
+                    type="number"
+                    min="0"
+                    value={customPrice}
+                    onChange={(e) => setCustomPrice(e.target.value)}
+                    placeholder="Harga (Rp)"
+                    className="min-h-10 rounded-lg border border-zinc-200 bg-white px-3 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none sm:col-span-2 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex min-h-10 items-center justify-center gap-1 rounded-lg bg-zinc-900 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-600 sm:col-span-2 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-blue-400"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Tambah</span>
+                  </button>
+                </form>
+              )}
             </div>
           </div>
 
@@ -1953,114 +2220,219 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
               </div>
 
               {/* Customer & Device Ticket Metadata */}
-              <div className="mt-4 space-y-3 border-b border-zinc-200 pb-5 dark:border-zinc-800">
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="pos-customer-name"
-                      className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
-                    >
-                      Nama Pelanggan
-                    </label>
-                    <input
-                      id="pos-customer-name"
-                      type="text"
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder={preset.cashierDefaultCustomer}
-                      className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="pos-customer-phone"
-                      className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
-                    >
-                      No. WhatsApp (Opsional)
-                    </label>
-                    <input
-                      id="pos-customer-phone"
-                      type="tel"
-                      value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="08xxxxxxxxxx"
-                      className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-                    />
-                  </div>
-                </div>
+              {isSimpleMode ? (
+                <div className="mt-4 space-y-3 border-b border-zinc-200 pb-4 dark:border-zinc-800">
+                  {businessType === 'fnb' && (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {preset.kindOptions.map((opt) => {
+                        const active = deviceKind === opt;
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => setDeviceKind(opt)}
+                            aria-pressed={active}
+                            className={`min-h-9 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors ${
+                              active
+                                ? 'border-blue-600 bg-blue-600 text-white'
+                                : 'border-zinc-200 bg-[#FAFAFA] text-zinc-700 hover:border-zinc-300 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-300'
+                            }`}
+                          >
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
-                <div
-                  className={`grid grid-cols-1 gap-2.5 ${
-                    preset.showWarrantyField ? 'sm:grid-cols-2' : ''
-                  }`}
-                >
-                  <div>
-                    <label
-                      htmlFor="pos-device-kind"
-                      className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
-                    >
-                      {preset.kindLabel}
-                    </label>
-                    <select
-                      id="pos-device-kind"
-                      value={deviceKind}
-                      onChange={(e) => setDeviceKind(e.target.value as DeviceKind)}
-                      className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-1.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-                    >
-                      {preset.kindOptions.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {preset.showWarrantyField && (
+                  <input
+                    id="pos-customer-name"
+                    type="text"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder={
+                      businessType === 'fnb'
+                        ? 'No. Meja / Nama Tamu (opsional)'
+                        : 'Nama Pelanggan (opsional)'
+                    }
+                    className="block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => setShowOrderExtra((prev) => !prev)}
+                    className="no-print inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 transition-colors hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                  >
+                    {showOrderExtra ? (
+                      <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    <span>
+                      {showOrderExtra
+                        ? 'Sembunyikan catatan'
+                        : businessType === 'fnb'
+                          ? 'Catatan dapur / WhatsApp'
+                          : 'Catatan / WhatsApp / saluran'}
+                    </span>
+                  </button>
+
+                  {showOrderExtra && (
+                    <div className="space-y-2.5 pt-1">
+                      <input
+                        id="pos-device-detail"
+                        type="text"
+                        value={deviceDetail}
+                        onChange={(e) => setDeviceDetail(e.target.value)}
+                        placeholder={preset.cashierDetailPlaceholder}
+                        className="block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                      />
+                      <div
+                        className={`grid grid-cols-1 gap-2.5 ${
+                          businessType === 'retail' ? 'sm:grid-cols-2' : ''
+                        }`}
+                      >
+                        <input
+                          id="pos-customer-phone"
+                          type="tel"
+                          value={customerPhone}
+                          onChange={(e) => setCustomerPhone(e.target.value)}
+                          placeholder="No. WhatsApp (opsional)"
+                          className="block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                        />
+                        {businessType === 'retail' && (
+                          <select
+                            id="pos-device-kind"
+                            aria-label={preset.kindLabel}
+                            value={deviceKind}
+                            onChange={(e) => setDeviceKind(e.target.value as DeviceKind)}
+                            className="block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-1.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                          >
+                            {preset.kindOptions.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-4 space-y-3 border-b border-zinc-200 pb-5 dark:border-zinc-800">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <div>
                       <label
-                        htmlFor="pos-warranty"
+                        htmlFor="pos-customer-name"
                         className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
                       >
-                        Garansi Servis
+                        Nama Pelanggan
+                      </label>
+                      <input
+                        id="pos-customer-name"
+                        type="text"
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        placeholder={preset.cashierDefaultCustomer}
+                        className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="pos-customer-phone"
+                        className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
+                      >
+                        No. WhatsApp (Opsional)
+                      </label>
+                      <input
+                        id="pos-customer-phone"
+                        type="tel"
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="08xxxxxxxxxx"
+                        className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                      />
+                    </div>
+                  </div>
+
+                  <div
+                    className={`grid grid-cols-1 gap-2.5 ${
+                      preset.showWarrantyField ? 'sm:grid-cols-2' : ''
+                    }`}
+                  >
+                    <div>
+                      <label
+                        htmlFor="pos-device-kind"
+                        className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
+                      >
+                        {preset.kindLabel}
                       </label>
                       <select
-                        id="pos-warranty"
-                        value={warranty}
-                        onChange={(e) => setWarranty(e.target.value)}
+                        id="pos-device-kind"
+                        value={deviceKind}
+                        onChange={(e) => setDeviceKind(e.target.value as DeviceKind)}
                         className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-1.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
                       >
-                        {WARRANTY_OPTIONS.map((w) => (
-                          <option key={w} value={w}>
-                            {w}
+                        {preset.kindOptions.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
                           </option>
                         ))}
                       </select>
                     </div>
-                  )}
-                </div>
+                    {preset.showWarrantyField && (
+                      <div>
+                        <label
+                          htmlFor="pos-warranty"
+                          className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
+                        >
+                          Garansi Servis
+                        </label>
+                        <select
+                          id="pos-warranty"
+                          value={warranty}
+                          onChange={(e) => setWarranty(e.target.value)}
+                          className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-1.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                        >
+                          {WARRANTY_OPTIONS.map((w) => (
+                            <option key={w} value={w}>
+                              {w}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
 
-                <div>
-                  <label
-                    htmlFor="pos-device-detail"
-                    className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
-                  >
-                    {preset.cashierDetailLabel}
-                  </label>
-                  <input
-                    id="pos-device-detail"
-                    type="text"
-                    value={deviceDetail}
-                    onChange={(e) => setDeviceDetail(e.target.value)}
-                    placeholder={preset.cashierDetailPlaceholder}
-                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-                  />
+                  <div>
+                    <label
+                      htmlFor="pos-device-detail"
+                      className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
+                    >
+                      {preset.cashierDetailLabel}
+                    </label>
+                    <input
+                      id="pos-device-detail"
+                      type="text"
+                      value={deviceDetail}
+                      onChange={(e) => setDeviceDetail(e.target.value)}
+                      placeholder={preset.cashierDetailPlaceholder}
+                      className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Cart Items */}
               <div className="border-b border-zinc-200 py-4 dark:border-zinc-800">
                 {cart.length === 0 ? (
                   <p className="py-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
-                    Pilih layanan atau sparepart di kiri untuk menambahkan ke nota.
+                    {businessType === 'fnb'
+                      ? 'Ketuk menu di sebelah kiri untuk mulai pesanan.'
+                      : businessType === 'retail'
+                        ? 'Ketuk produk di sebelah kiri untuk menambahkan ke keranjang.'
+                        : 'Pilih layanan atau sparepart di kiri untuk menambahkan ke nota.'}
                   </p>
                 ) : (
                   <ul className="divide-y divide-zinc-200 text-xs dark:divide-zinc-800">
@@ -2084,9 +2456,9 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                               type="button"
                               onClick={() => updateItemQty(item.id, -1)}
                               aria-label={`Kurangi jumlah ${item.name}`}
-                              className="inline-flex h-7 w-7 items-center justify-center text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
+                              className="inline-flex h-8 w-8 items-center justify-center text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
                             >
-                              <Minus className="h-3 w-3" />
+                              <Minus className="h-3.5 w-3.5" />
                             </button>
                             <span className="min-w-6 text-center font-mono text-xs font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
                               {item.qty}
@@ -2095,9 +2467,9 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                               type="button"
                               onClick={() => updateItemQty(item.id, 1)}
                               aria-label={`Tambah jumlah ${item.name}`}
-                              className="inline-flex h-7 w-7 items-center justify-center text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
+                              className="inline-flex h-8 w-8 items-center justify-center text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
                             >
-                              <Plus className="h-3 w-3" />
+                              <Plus className="h-3.5 w-3.5" />
                             </button>
                           </div>
 
@@ -2113,110 +2485,250 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
 
               {/* Payment Calculation */}
               <div className="mt-4 space-y-4">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="pos-discount"
-                      className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
-                    >
-                      Diskon (Rp)
-                    </label>
-                    <input
-                      id="pos-discount"
-                      type="number"
-                      min="0"
-                      value={discountInput}
-                      onChange={(e) => setDiscountInput(e.target.value)}
-                      className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="pos-paid-amount"
-                      className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
-                    >
-                      Bayar / DP (Rp)
-                    </label>
-                    <input
-                      id="pos-paid-amount"
-                      type="number"
-                      min="0"
-                      value={paidInput}
-                      onChange={(e) => setPaidInput(e.target.value)}
-                      className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-                    />
-                  </div>
-                </div>
+                {isSimpleMode ? (
+                  <>
+                    {/* Payment Method Buttons */}
+                    <div className="no-print">
+                      <span className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                        Metode Bayar
+                      </span>
+                      <div className="mt-1.5 flex gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-zinc-900">
+                        {(['Tunai', 'QRIS', 'Transfer'] as const).map((method) => (
+                          <button
+                            key={method}
+                            type="button"
+                            onClick={() => {
+                              setPaymentMethod(method);
+                              if (method !== 'Tunai') {
+                                setPaidInput(String(total));
+                                setPaymentStatus('Lunas');
+                              }
+                            }}
+                            className={`min-h-9 flex-1 rounded-md py-1.5 text-xs font-semibold transition-colors ${
+                              paymentMethod === method
+                                ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                                : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                            }`}
+                          >
+                            {method}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
 
-                {/* Quick Cash Presets */}
-                <div className="no-print flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPaidInput(String(total));
-                      setPaymentStatus('Lunas');
-                    }}
-                    className="rounded-md border border-zinc-200 px-2.5 py-1 text-[11px] font-medium text-zinc-700 transition-colors hover:border-blue-600 hover:text-blue-600 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-blue-400"
-                  >
-                    Uang Pas
-                  </button>
-                  {[50000, 100000, 200000, 500000].map((amt) => (
-                    <button
-                      key={amt}
-                      type="button"
-                      onClick={() => setPaidInput(String(amt))}
-                      className="rounded-md border border-zinc-200 px-2.5 py-1 font-mono text-[11px] text-zinc-600 tabular-nums transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100"
-                    >
-                      {amt / 1000}rb
-                    </button>
-                  ))}
-                </div>
-
-                {/* Method & Status */}
-                <div className="no-print grid grid-cols-2 gap-3">
-                  <div>
-                    <span className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                      Metode Bayar
-                    </span>
-                    <div className="mt-1 flex gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-zinc-900">
-                      {(['Tunai', 'QRIS', 'Transfer'] as const).map((method) => (
-                        <button
-                          key={method}
-                          type="button"
-                          onClick={() => setPaymentMethod(method)}
-                          className={`flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors ${
-                            paymentMethod === method
-                              ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
-                              : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-                          }`}
+                    {/* Cash received + quick amounts (only for Tunai) */}
+                    {paymentMethod === 'Tunai' && (
+                      <div className="space-y-2">
+                        <label
+                          htmlFor="pos-paid-amount"
+                          className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
                         >
-                          {method}
+                          Uang Diterima (Rp)
+                        </label>
+                        <input
+                          id="pos-paid-amount"
+                          type="number"
+                          min="0"
+                          value={paidInput}
+                          onChange={(e) => setPaidInput(e.target.value)}
+                          placeholder="Kosongkan untuk uang pas"
+                          className="block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-sm text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                        />
+                        <div className="no-print flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPaidInput(String(total));
+                              setPaymentStatus('Lunas');
+                            }}
+                            className="min-h-8 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300"
+                          >
+                            Uang Pas
+                          </button>
+                          {[20000, 50000, 100000, 200000].map((amt) => (
+                            <button
+                              key={amt}
+                              type="button"
+                              onClick={() => setPaidInput(String(amt))}
+                              className="min-h-8 rounded-md border border-zinc-200 px-2.5 py-1 font-mono text-[11px] text-zinc-700 tabular-nums transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-zinc-800 dark:text-zinc-300 dark:hover:text-zinc-100"
+                            >
+                              {amt / 1000}rb
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Collapsible Discount / DP */}
+                    <div className="no-print">
+                      <button
+                        type="button"
+                        onClick={() => setShowDiscountAndDp((prev) => !prev)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 transition-colors hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                      >
+                        {showDiscountAndDp ? (
+                          <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                        )}
+                        <span>
+                          {showDiscountAndDp
+                            ? 'Sembunyikan diskon / DP'
+                            : 'Tambah diskon atau DP'}
+                        </span>
+                      </button>
+
+                      {showDiscountAndDp && (
+                        <div className="mt-2.5 grid grid-cols-2 gap-3">
+                          <div>
+                            <label
+                              htmlFor="pos-discount"
+                              className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
+                            >
+                              Diskon (Rp)
+                            </label>
+                            <input
+                              id="pos-discount"
+                              type="number"
+                              min="0"
+                              value={discountInput}
+                              onChange={(e) => setDiscountInput(e.target.value)}
+                              className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                            />
+                          </div>
+                          <div>
+                            <span className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                              Status Nota
+                            </span>
+                            <div className="mt-1 flex gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-zinc-900">
+                              {(['Lunas', 'DP'] as const).map((status) => (
+                                <button
+                                  key={status}
+                                  type="button"
+                                  onClick={() => setPaymentStatus(status)}
+                                  className={`flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors ${
+                                    paymentStatus === status
+                                      ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                                      : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                                  }`}
+                                >
+                                  {status}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label
+                          htmlFor="pos-discount"
+                          className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
+                        >
+                          Diskon (Rp)
+                        </label>
+                        <input
+                          id="pos-discount"
+                          type="number"
+                          min="0"
+                          value={discountInput}
+                          onChange={(e) => setDiscountInput(e.target.value)}
+                          className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="pos-paid-amount"
+                          className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
+                        >
+                          Bayar / DP (Rp)
+                        </label>
+                        <input
+                          id="pos-paid-amount"
+                          type="number"
+                          min="0"
+                          value={paidInput}
+                          onChange={(e) => setPaidInput(e.target.value)}
+                          className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Quick Cash Presets */}
+                    <div className="no-print flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPaidInput(String(total));
+                          setPaymentStatus('Lunas');
+                        }}
+                        className="rounded-md border border-zinc-200 px-2.5 py-1 text-[11px] font-medium text-zinc-700 transition-colors hover:border-blue-600 hover:text-blue-600 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-blue-400"
+                      >
+                        Uang Pas
+                      </button>
+                      {[50000, 100000, 200000, 500000].map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setPaidInput(String(amt))}
+                          className="rounded-md border border-zinc-200 px-2.5 py-1 font-mono text-[11px] text-zinc-600 tabular-nums transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100"
+                        >
+                          {amt / 1000}rb
                         </button>
                       ))}
                     </div>
-                  </div>
-                  <div>
-                    <span className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                      Status Nota
-                    </span>
-                    <div className="mt-1 flex gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-zinc-900">
-                      {(['Lunas', 'DP'] as const).map((status) => (
-                        <button
-                          key={status}
-                          type="button"
-                          onClick={() => setPaymentStatus(status)}
-                          className={`flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors ${
-                            paymentStatus === status
-                              ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
-                              : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-                          }`}
-                        >
-                          {status}
-                        </button>
-                      ))}
+
+                    {/* Method & Status */}
+                    <div className="no-print grid grid-cols-2 gap-3">
+                      <div>
+                        <span className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                          Metode Bayar
+                        </span>
+                        <div className="mt-1 flex gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-zinc-900">
+                          {(['Tunai', 'QRIS', 'Transfer'] as const).map((method) => (
+                            <button
+                              key={method}
+                              type="button"
+                              onClick={() => setPaymentMethod(method)}
+                              className={`flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors ${
+                                paymentMethod === method
+                                  ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                              }`}
+                            >
+                              {method}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <span className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                          Status Nota
+                        </span>
+                        <div className="mt-1 flex gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-zinc-900">
+                          {(['Lunas', 'DP'] as const).map((status) => (
+                            <button
+                              key={status}
+                              type="button"
+                              onClick={() => setPaymentStatus(status)}
+                              className={`flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors ${
+                                paymentStatus === status
+                                  ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                              }`}
+                            >
+                              {status}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
+                  </>
+                )}
 
                 {/* Grand Total Display */}
                 <div className="flex items-baseline justify-between border-t border-zinc-200 pt-4 dark:border-zinc-800">
@@ -2226,26 +2738,42 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                       {formatRupiah(total)}
                     </p>
                   </div>
-                  <div className="text-right">
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                      {remainingBalance > 0 ? 'Sisa Tagihan (DP)' : 'Kembalian'}
-                    </p>
-                    <p
-                      className={`font-display text-xl font-bold tabular-nums ${
-                        remainingBalance > 0
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-emerald-700 dark:text-emerald-400'
-                      }`}
-                    >
-                      {formatRupiah(remainingBalance > 0 ? remainingBalance : changeAmount)}
-                    </p>
-                  </div>
+                  {(!isSimpleMode || paidNum > 0) && (
+                    <div className="text-right">
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        {remainingBalance > 0 ? 'Sisa Tagihan (DP)' : 'Kembalian'}
+                      </p>
+                      <p
+                        className={`font-display text-xl font-bold tabular-nums ${
+                          remainingBalance > 0
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-emerald-700 dark:text-emerald-400'
+                        }`}
+                      >
+                        {formatRupiah(remainingBalance > 0 ? remainingBalance : changeAmount)}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {savedNotice && (
                   <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
                     <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{savedNotice}</span>
+                  </p>
+                )}
+
+                {printNotice && (
+                  <p className="no-print flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                    <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{printNotice}</span>
+                  </p>
+                )}
+
+                {printError && (
+                  <p className="no-print flex items-start gap-1.5 text-xs font-medium text-red-600 dark:text-red-400">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{printError}</span>
                   </p>
                 )}
 
@@ -2258,7 +2786,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                     className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap"
                   >
                     <Check className="h-4 w-4" aria-hidden="true" />
-                    <span>Simpan Transaksi</span>
+                    <span>{isSimpleMode ? 'Bayar & Simpan' : 'Simpan Transaksi'}</span>
                   </button>
 
                   <button
@@ -2302,9 +2830,39 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                   <button
                     type="button"
                     disabled={cart.length === 0}
-                    onClick={() => window.print()}
-                    aria-label="Cetak nota"
-                    className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-800 transition-colors hover:border-zinc-400 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
+                    onClick={() => {
+                      const autoFullPaid =
+                        isSimpleMode && paymentStatus === 'Lunas' && paidNum === 0;
+                      const effectivePaid = autoFullPaid ? total : paidNum;
+                      const effectiveRemaining = Math.max(0, total - effectivePaid);
+                      void triggerPrintReceipt(
+                        buildThermalReceiptData({
+                          invoiceNo,
+                          customerName,
+                          deviceKind,
+                          deviceDetail,
+                          warranty,
+                          paymentMethod,
+                          paymentStatus:
+                            effectiveRemaining > 0 ? 'DP' : paymentStatus,
+                          items: cart,
+                          subtotal,
+                          discount,
+                          total,
+                          paidAmount: effectivePaid,
+                          remainingBalance: effectiveRemaining,
+                        })
+                      );
+                    }}
+                    title={`Cetak struk ${printerSettings.paperWidth} (${
+                      printerSettings.mode === 'bluetooth'
+                        ? 'Bluetooth'
+                        : printerSettings.mode === 'usb'
+                          ? 'USB'
+                          : 'Browser'
+                    })`}
+                    aria-label="Cetak struk thermal"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-800 transition-colors hover:border-blue-600 hover:text-blue-600 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
                   >
                     <Printer className="h-4 w-4" />
                   </button>
@@ -2507,6 +3065,19 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                         <span>{copiedKey === tx.id ? 'Tersalin' : 'Nota'}</span>
                       </button>
 
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void triggerPrintReceipt(buildThermalReceiptData(tx))
+                        }
+                        title={`Cetak ulang struk ${printerSettings.paperWidth}`}
+                        aria-label={`Cetak ulang nota ${tx.invoiceNo}`}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-blue-600 hover:text-blue-600 dark:border-zinc-800 dark:text-zinc-300"
+                      >
+                        <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Cetak</span>
+                      </button>
+
                       {isStoreAdmin && (
                         <button
                           type="button"
@@ -2523,8 +3094,25 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
               })}
             </div>
           )}
+          {printNotice && (
+            <p className="no-print flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+              <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{printNotice}</span>
+            </p>
+          )}
+          {printError && (
+            <p className="no-print flex items-start gap-1.5 text-xs font-medium text-red-600 dark:text-red-400">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{printError}</span>
+            </p>
+          )}
         </div>
       )}
+
+      <PosThermalReceipt
+        receipt={printingReceipt}
+        paperWidth={printerSettings.paperWidth}
+      />
     </div>
   );
 }

@@ -3,6 +3,9 @@ import {
   AlertCircle,
   Boxes,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
   Minus,
   Pencil,
   Plus,
@@ -18,6 +21,7 @@ interface PosStockTabProps {
   businessType?: StoreBusinessType;
   canManage?: boolean;
   onItemsChange: (updater: (prev: StockItem[]) => StockItem[]) => void;
+  onOpenPo?: () => void;
 }
 
 function formatRupiah(amount: number): string {
@@ -42,10 +46,13 @@ export function PosStockTab({
   businessType = 'service',
   canManage = true,
   onItemsChange,
+  onOpenPo,
 }: PosStockTabProps) {
   const preset = getBusinessPreset(businessType);
+  const isSimpleMode = businessType !== 'service';
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'Semua' | 'Menipis' | StockCategory>('Semua');
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Form state (add / edit)
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -225,140 +232,295 @@ export function PosStockTab({
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="stock-sku"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                Kode / SKU
-              </label>
-              <input
-                id="stock-sku"
-                type="text"
-                value={sku}
-                onChange={(e) => setSku(e.target.value)}
-                placeholder="HP-101"
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </div>
+          {isSimpleMode ? (
+            <>
+              <div>
+                <label
+                  htmlFor="stock-name"
+                  className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                >
+                  {preset.stockNameLabel} *
+                </label>
+                <input
+                  id="stock-name"
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={preset.stockNamePlaceholder}
+                  className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2.5 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                />
+              </div>
 
-            <div>
-              <label
-                htmlFor="stock-category"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                {preset.stockCategoryLabel}
-              </label>
-              <select
-                id="stock-category"
-                value={category}
-                onChange={(e) => {
-                  const next = e.target.value as StockCategory;
-                  setCategory(next);
-                  if (!editingId) setSku(generateSku(next, preset.stockSkuPrefixes));
-                }}
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              >
-                {preset.stockCategories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+              <div>
+                <label
+                  htmlFor="stock-category"
+                  className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                >
+                  {preset.stockCategoryLabel}
+                </label>
+                <select
+                  id="stock-category"
+                  value={category}
+                  onChange={(e) => {
+                    const next = e.target.value as StockCategory;
+                    setCategory(next);
+                    if (!editingId) setSku(generateSku(next, preset.stockSkuPrefixes));
+                  }}
+                  className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-2.5 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                >
+                  {preset.stockCategories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <div>
-            <label
-              htmlFor="stock-name"
-              className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-            >
-              {preset.stockNameLabel} *
-            </label>
-            <input
-              id="stock-name"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={preset.stockNamePlaceholder}
-              className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-            />
-          </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="stock-sell"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    Harga Jual (Rp) *
+                  </label>
+                  <input
+                    id="stock-sell"
+                    type="number"
+                    min="0"
+                    value={sellPrice}
+                    onChange={(e) => setSellPrice(e.target.value)}
+                    placeholder="0"
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2.5 font-mono text-sm text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="stock-qty"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    Jumlah Stok
+                  </label>
+                  <input
+                    id="stock-qty"
+                    type="number"
+                    min="0"
+                    value={quantity}
+                    onChange={(e) => setQuantity(e.target.value)}
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2.5 font-mono text-sm text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                </div>
+              </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="stock-buy"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+              <button
+                type="button"
+                onClick={() => setShowAdvanced((prev) => !prev)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
               >
-                Harga Modal (Rp)
-              </label>
-              <input
-                id="stock-buy"
-                type="number"
-                min="0"
-                value={buyPrice}
-                onChange={(e) => setBuyPrice(e.target.value)}
-                placeholder="0"
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </div>
+                {showAdvanced ? (
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>
+                  {showAdvanced
+                    ? 'Sembunyikan detail lanjutan'
+                    : 'Atur SKU, harga modal & batas stok'}
+                </span>
+              </button>
 
-            <div>
-              <label
-                htmlFor="stock-sell"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                Harga Jual (Rp) *
-              </label>
-              <input
-                id="stock-sell"
-                type="number"
-                min="0"
-                value={sellPrice}
-                onChange={(e) => setSellPrice(e.target.value)}
-                placeholder="0"
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </div>
-          </div>
+              {showAdvanced && (
+                <div className="grid grid-cols-1 gap-3 border-t border-zinc-200 pt-3 sm:grid-cols-3 dark:border-zinc-800">
+                  <div>
+                    <label
+                      htmlFor="stock-sku"
+                      className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                    >
+                      Kode / SKU
+                    </label>
+                    <input
+                      id="stock-sku"
+                      type="text"
+                      value={sku}
+                      onChange={(e) => setSku(e.target.value)}
+                      placeholder="Auto"
+                      className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="stock-buy"
+                      className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                    >
+                      Harga Modal
+                    </label>
+                    <input
+                      id="stock-buy"
+                      type="number"
+                      min="0"
+                      value={buyPrice}
+                      onChange={(e) => setBuyPrice(e.target.value)}
+                      placeholder="0"
+                      className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="stock-min"
+                      className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                    >
+                      Batas Menipis
+                    </label>
+                    <input
+                      id="stock-min"
+                      type="number"
+                      min="0"
+                      value={minStock}
+                      onChange={(e) => setMinStock(e.target.value)}
+                      className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                    />
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="stock-sku"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    Kode / SKU
+                  </label>
+                  <input
+                    id="stock-sku"
+                    type="text"
+                    value={sku}
+                    onChange={(e) => setSku(e.target.value)}
+                    placeholder="HP-101"
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="stock-qty"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                Jumlah Stok
-              </label>
-              <input
-                id="stock-qty"
-                type="number"
-                min="0"
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </div>
+                <div>
+                  <label
+                    htmlFor="stock-category"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    {preset.stockCategoryLabel}
+                  </label>
+                  <select
+                    id="stock-category"
+                    value={category}
+                    onChange={(e) => {
+                      const next = e.target.value as StockCategory;
+                      setCategory(next);
+                      if (!editingId) setSku(generateSku(next, preset.stockSkuPrefixes));
+                    }}
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  >
+                    {preset.stockCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
 
-            <div>
-              <label
-                htmlFor="stock-min"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                Batas Stok Menipis
-              </label>
-              <input
-                id="stock-min"
-                type="number"
-                min="0"
-                value={minStock}
-                onChange={(e) => setMinStock(e.target.value)}
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </div>
-          </div>
+              <div>
+                <label
+                  htmlFor="stock-name"
+                  className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                >
+                  {preset.stockNameLabel} *
+                </label>
+                <input
+                  id="stock-name"
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={preset.stockNamePlaceholder}
+                  className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="stock-buy"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    Harga Modal (Rp)
+                  </label>
+                  <input
+                    id="stock-buy"
+                    type="number"
+                    min="0"
+                    value={buyPrice}
+                    onChange={(e) => setBuyPrice(e.target.value)}
+                    placeholder="0"
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="stock-sell"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    Harga Jual (Rp) *
+                  </label>
+                  <input
+                    id="stock-sell"
+                    type="number"
+                    min="0"
+                    value={sellPrice}
+                    onChange={(e) => setSellPrice(e.target.value)}
+                    placeholder="0"
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="stock-qty"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    Jumlah Stok
+                  </label>
+                  <input
+                    id="stock-qty"
+                    type="number"
+                    min="0"
+                    value={quantity}
+                    onChange={(e) => setQuantity(e.target.value)}
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="stock-min"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    Batas Stok Menipis
+                  </label>
+                  <input
+                    id="stock-min"
+                    type="number"
+                    min="0"
+                    value={minStock}
+                    onChange={(e) => setMinStock(e.target.value)}
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                </div>
+              </div>
+            </>
+          )}
 
           {formError && (
             <p className="text-xs font-medium text-red-600 dark:text-red-400">
@@ -386,36 +548,46 @@ export function PosStockTab({
       {/* RIGHT: Summary & Inventory List */}
       <div className={`space-y-5 ${canManage ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
         {/* Quiet Summary Bar */}
-        <div
-          className={`grid gap-4 border-y border-zinc-200 py-4 text-xs dark:border-zinc-800 ${
-            canManage ? 'grid-cols-3' : 'grid-cols-2'
-          }`}
-        >
-          <div>
-            <p className="text-zinc-500 dark:text-zinc-400">Total Unit Stok</p>
-            <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
-              {totalUnits}
-            </p>
-          </div>
-          <div>
-            <p className="text-zinc-500 dark:text-zinc-400">Stok Menipis</p>
-            <p
-              className={`mt-1 font-display text-2xl font-bold tabular-nums ${
-                lowStockCount > 0
-                  ? 'text-amber-600 dark:text-amber-400'
-                  : 'text-emerald-700 dark:text-emerald-400'
-              }`}
-            >
-              {lowStockCount}
-            </p>
-          </div>
-          {canManage && (
+        <div className="flex flex-wrap items-center justify-between gap-4 border-y border-zinc-200 py-4 text-xs dark:border-zinc-800">
+          <div className={`grid flex-1 gap-4 ${canManage ? 'grid-cols-3' : 'grid-cols-2'}`}>
             <div>
-              <p className="text-zinc-500 dark:text-zinc-400">Estimasi Nilai Stok</p>
-              <p className="mt-1 font-display text-xl font-bold text-zinc-950 tabular-nums sm:text-2xl dark:text-zinc-50">
-                {formatRupiah(totalAssetValue)}
+              <p className="text-zinc-500 dark:text-zinc-400">
+                {isSimpleMode ? `Total ${preset.stockTabLabel}` : 'Total Unit Stok'}
+              </p>
+              <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+                {isSimpleMode ? items.length : totalUnits}
               </p>
             </div>
+            <div>
+              <p className="text-zinc-500 dark:text-zinc-400">Stok Menipis</p>
+              <p
+                className={`mt-1 font-display text-2xl font-bold tabular-nums ${
+                  lowStockCount > 0
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-emerald-700 dark:text-emerald-400'
+                }`}
+              >
+                {lowStockCount}
+              </p>
+            </div>
+            {canManage && (
+              <div>
+                <p className="text-zinc-500 dark:text-zinc-400">Estimasi Nilai Stok</p>
+                <p className="mt-1 font-display text-xl font-bold text-zinc-950 tabular-nums sm:text-2xl dark:text-zinc-50">
+                  {formatRupiah(totalAssetValue)}
+                </p>
+              </div>
+            )}
+          </div>
+          {isSimpleMode && canManage && onOpenPo && (
+            <button
+              type="button"
+              onClick={onOpenPo}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 transition-colors hover:border-blue-600 hover:text-blue-600 whitespace-nowrap dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-blue-400"
+            >
+              <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Purchase Order (PO)</span>
+            </button>
           )}
         </div>
 

@@ -75,15 +75,96 @@ export function PosBerandaView({
   onLogout,
 }: PosBerandaViewProps) {
   const isEmployee = user.role === 'pengguna';
+  const isSimpleMode = businessType !== 'service';
   const preset = getBusinessPreset(businessType);
   const IntakeIcon = businessType === 'fnb' ? UtensilsCrossed : Wrench;
 
   const kasirSubtitle =
     businessType === 'fnb'
-      ? 'Pesanan menu, meja & struk bayar'
+      ? 'Pesan menu & bayar cepat'
       : businessType === 'retail'
-        ? 'Transaksi penjualan & cetak struk'
+        ? 'Jual produk & cetak struk'
         : 'Transaksi servis, sparepart & nota';
+
+  const serviceCard = {
+    id: 'service' as const,
+    label: preset.intakeTabLabel,
+    subtitle: businessType === 'fnb' ? 'Antrean meja & dapur' : preset.intakeCardSubtitle,
+    meta: `${activeServiceCount} aktif · ${readyServiceCount} ${preset.intakeReadyLabel}`,
+    icon: IntakeIcon,
+  };
+
+  const kasirCard = {
+    id: 'kasir' as const,
+    label: 'Kasir',
+    subtitle: kasirSubtitle,
+    meta: isSimpleMode ? 'Mulai transaksi' : 'Buat nota baru',
+    icon: Receipt,
+  };
+
+  const stokCard = {
+    id: 'stok' as const,
+    label: businessType === 'fnb' ? 'Menu' : businessType === 'retail' ? 'Produk' : preset.stockTabLabel,
+    subtitle: isSimpleMode
+      ? businessType === 'fnb'
+        ? 'Daftar menu & harga'
+        : 'Daftar produk & stok'
+      : isEmployee
+        ? preset.stockCardSubtitleEmployee
+        : preset.stockCardSubtitle,
+    meta:
+      lowStockCount > 0
+        ? `${stockCount} ${preset.stockItemUnitLabel} · ${lowStockCount} menipis`
+        : `${stockCount} ${preset.stockItemUnitLabel} tersedia`,
+    icon: Boxes,
+  };
+
+  const poCard = {
+    id: 'po' as const,
+    label: 'PO',
+    subtitle: 'Purchase order & restock supplier',
+    meta:
+      poActiveCount > 0
+        ? `${poActiveCount} PO aktif · ${poPendingUnits} unit`
+        : 'Buat PO baru',
+    icon: ClipboardList,
+  };
+
+  const riwayatCard = {
+    id: 'riwayat' as const,
+    label: isSimpleMode ? 'Riwayat' : 'History / Rekap',
+    subtitle: isSimpleMode
+      ? 'Daftar transaksi & omzet'
+      : isEmployee
+        ? 'Riwayat nota & pelunasan DP'
+        : 'Riwayat nota, omzet & pelunasan DP',
+    meta: `${txCount} transaksi`,
+    icon: History,
+  };
+
+  const pengaturanCard = {
+    id: 'pengaturan' as const,
+    label: 'Pengaturan',
+    subtitle:
+      user.role === 'super_admin'
+        ? 'Kelola toko terdaftar & tempo'
+        : user.role === 'admin_toko'
+          ? isSimpleMode
+            ? 'Sheets, karyawan & struk'
+            : 'Google Sheets, karyawan & nota'
+          : 'Akun karyawan & info toko',
+    meta:
+      user.role === 'super_admin'
+        ? 'Panel Super Admin'
+        : linkedSheet
+          ? hasUnsyncedChanges
+            ? 'Belum disimpan'
+            : 'Sheets terhubung'
+          : isEmployee
+            ? 'Menunggu pemilik'
+            : 'Hubungkan Sheets',
+    icon: Settings,
+  };
 
   const allMenuCards: Array<{
     id: Exclude<PosSection, 'beranda'>;
@@ -91,78 +172,22 @@ export function PosBerandaView({
     subtitle: string;
     meta: string;
     icon: typeof Wrench;
-  }> = [
-    ...(preset.showIntakeTab
-      ? [
-          {
-            id: 'service' as const,
-            label: preset.intakeTabLabel,
-            subtitle: preset.intakeCardSubtitle,
-            meta: `${activeServiceCount} aktif · ${readyServiceCount} ${preset.intakeReadyLabel}`,
-            icon: IntakeIcon,
-          },
-        ]
-      : []),
-    {
-      id: 'kasir',
-      label: 'Kasir',
-      subtitle: kasirSubtitle,
-      meta: 'Buat nota baru',
-      icon: Receipt,
-    },
-    {
-      id: 'stok',
-      label: preset.stockTabLabel,
-      subtitle: isEmployee
-        ? preset.stockCardSubtitleEmployee
-        : preset.stockCardSubtitle,
-      meta:
-        lowStockCount > 0
-          ? `${stockCount} ${preset.stockItemUnitLabel} · ${lowStockCount} menipis`
-          : `${stockCount} ${preset.stockItemUnitLabel} tersedia`,
-      icon: Boxes,
-    },
-    {
-      id: 'po',
-      label: 'PO',
-      subtitle: 'Purchase order & restock supplier',
-      meta:
-        poActiveCount > 0
-          ? `${poActiveCount} PO aktif · ${poPendingUnits} unit`
-          : 'Buat PO baru',
-      icon: ClipboardList,
-    },
-    {
-      id: 'riwayat',
-      label: 'History / Rekap',
-      subtitle: isEmployee
-        ? 'Riwayat nota & pelunasan DP'
-        : 'Riwayat nota, omzet & pelunasan DP',
-      meta: `${txCount} transaksi tercatat`,
-      icon: History,
-    },
-    {
-      id: 'pengaturan',
-      label: 'Pengaturan',
-      subtitle:
-        user.role === 'super_admin'
-          ? 'Kelola toko terdaftar & tempo'
-          : user.role === 'admin_toko'
-            ? 'Google Sheets, karyawan & nota'
-            : 'Akun karyawan & info toko',
-      meta:
-        user.role === 'super_admin'
-          ? 'Panel Super Admin'
-          : linkedSheet
-            ? hasUnsyncedChanges
-              ? 'Ada perubahan belum disimpan'
-              : 'Sheets terhubung'
-            : isEmployee
-              ? 'Menunggu pemilik toko'
-              : 'Hubungkan Google Sheets',
-      icon: Settings,
-    },
-  ];
+  }> = isSimpleMode
+    ? [
+        kasirCard,
+        ...(preset.showIntakeTab ? [serviceCard] : []),
+        stokCard,
+        riwayatCard,
+        pengaturanCard,
+      ]
+    : [
+        ...(preset.showIntakeTab ? [serviceCard] : []),
+        kasirCard,
+        stokCard,
+        poCard,
+        riwayatCard,
+        pengaturanCard,
+      ];
 
   const menuCards = isEmployee
     ? allMenuCards.filter((item) => item.id !== 'po')
@@ -240,7 +265,11 @@ export function PosBerandaView({
 
       {/* Quiet Summary Metrics Strip */}
       {isEmployee ? (
-        <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
+        <div
+          className={`grid grid-cols-2 gap-6 ${
+            isSimpleMode && !preset.showIntakeTab ? 'sm:grid-cols-3' : 'sm:grid-cols-4'
+          }`}
+        >
           {preset.showIntakeTab ? (
             <>
               <div>
@@ -261,24 +290,16 @@ export function PosBerandaView({
               </div>
             </>
           ) : (
-            <>
-              <div>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">Transaksi</p>
-                <p className="mt-1 font-display text-2xl font-bold text-blue-600 tabular-nums dark:text-blue-400">
-                  {txCount}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">Stok Tersedia</p>
-                <p className="mt-1 font-display text-2xl font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
-                  {Math.max(0, stockCount - lowStockCount)}
-                </p>
-              </div>
-            </>
+            <div>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">Transaksi</p>
+              <p className="mt-1 font-display text-2xl font-bold text-blue-600 tabular-nums dark:text-blue-400">
+                {txCount}
+              </p>
+            </div>
           )}
           <div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Total {preset.stockTabLabel}
+              Total {businessType === 'fnb' ? 'Menu' : businessType === 'retail' ? 'Produk' : preset.stockTabLabel}
             </p>
             <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
               {stockCount}
@@ -298,7 +319,11 @@ export function PosBerandaView({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
+        <div
+          className={`grid grid-cols-2 gap-6 ${
+            isSimpleMode && totalReceivable === 0 ? 'sm:grid-cols-3' : 'sm:grid-cols-4'
+          }`}
+        >
           <div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">Omzet Hari Ini</p>
             <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
@@ -334,12 +359,14 @@ export function PosBerandaView({
               {lowStockCount}
             </p>
           </div>
-          <div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">Sisa Piutang DP</p>
-            <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
-              {formatRupiah(totalReceivable)}
-            </p>
-          </div>
+          {(!isSimpleMode || totalReceivable > 0) && (
+            <div>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">Sisa Piutang DP</p>
+              <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+                {formatRupiah(totalReceivable)}
+              </p>
+            </div>
+          )}
         </div>
       )}
 

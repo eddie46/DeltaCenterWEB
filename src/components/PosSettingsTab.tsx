@@ -19,8 +19,10 @@ import type {
   StorePlanType,
 } from '../types/pos';
 import { PosSheetsBar } from './PosSheetsBar';
+import { PosPrinterSettingsCard } from './PosPrinterSettingsCard';
 import { PosStoreTeamCard } from './PosStoreTeamCard';
 import { PosSuperAdminStoresCard } from './PosSuperAdminStoresCard';
+import type { ThermalPrinterSettings } from '../lib/thermalPrinter';
 
 interface PosSettingsTabProps {
   user: PosActiveUser;
@@ -48,6 +50,9 @@ interface PosSettingsTabProps {
   onPushToSheets: () => Promise<void>;
   onUnlinkSheet: () => void;
   onLogout: () => Promise<void>;
+  printerSettings?: ThermalPrinterSettings;
+  onChangePrinterSettings?: (next: ThermalPrinterSettings) => void;
+  onTestPrint?: () => Promise<void>;
 }
 
 const WARRANTY_OPTIONS = ['Tanpa Garansi', '7 Hari', '30 Hari', '90 Hari'] as const;
@@ -78,6 +83,9 @@ export function PosSettingsTab({
   onPushToSheets,
   onUnlinkSheet,
   onLogout,
+  printerSettings,
+  onChangePrinterSettings,
+  onTestPrint,
 }: PosSettingsTabProps) {
   const [draft, setDraft] = useState<PosShopSettings>(shopSettings);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -216,6 +224,14 @@ export function PosSettingsTab({
                 storeId={user.storeId}
                 storeName={user.branch || shopSettings.shopName}
                 ownerUid={storeOwnerUid}
+              />
+            )}
+
+            {printerSettings && onChangePrinterSettings && onTestPrint && (
+              <PosPrinterSettingsCard
+                settings={printerSettings}
+                onChange={onChangePrinterSettings}
+                onTestPrint={onTestPrint}
               />
             )}
           </>

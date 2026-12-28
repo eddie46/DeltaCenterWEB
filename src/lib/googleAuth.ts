@@ -28,13 +28,20 @@ const auth = getAuth(app);
 let cachedAccessToken: string | null = null;
 let isSigningIn = false;
 
-function createGoogleProvider(forceConsent: boolean): GoogleAuthProvider {
+function createGoogleProvider(
+  forceConsent: boolean,
+  loginHint?: string
+): GoogleAuthProvider {
   const googleProvider = new GoogleAuthProvider();
   SCOPES.forEach((scope) => googleProvider.addScope(scope));
-  googleProvider.setCustomParameters({
+  const params: Record<string, string> = {
     include_granted_scopes: 'true',
     prompt: forceConsent ? 'consent select_account' : 'select_account',
-  });
+  };
+  if (loginHint) {
+    params.login_hint = loginHint;
+  }
+  googleProvider.setCustomParameters(params);
   return googleProvider;
 }
 
@@ -73,7 +80,8 @@ export function initPosAuth(
 
 export async function googleSignIn(
   rememberMe: boolean,
-  forceConsent = false
+  forceConsent = false,
+  loginHint?: string
 ): Promise<{ user: User; accessToken: string }> {
   setRememberMePreference(rememberMe);
   isSigningIn = true;
@@ -83,7 +91,7 @@ export async function googleSignIn(
       rememberMe ? browserLocalPersistence : browserSessionPersistence
     );
 
-    const googleProvider = createGoogleProvider(forceConsent);
+    const googleProvider = createGoogleProvider(forceConsent, loginHint);
     const result = await signInWithPopup(auth, googleProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
 

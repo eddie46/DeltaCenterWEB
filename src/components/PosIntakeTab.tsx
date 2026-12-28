@@ -3,6 +3,8 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   PackagePlus,
   Printer,
@@ -80,6 +82,9 @@ export function PosIntakeTab({
   const [formError, setFormError] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
+
+  const isFnb = businessType === 'fnb';
 
   useEffect(() => {
     setStatusFilter('Semua');
@@ -121,7 +126,12 @@ export function PosIntakeTab({
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!customerName.trim() || !deviceModel.trim() || !complaint.trim()) {
+    if (isFnb) {
+      if (!deviceModel.trim() || !complaint.trim()) {
+        setFormError('Isi nomor meja / nama tamu dan ringkasan pesanan.');
+        return;
+      }
+    } else if (!customerName.trim() || !deviceModel.trim() || !complaint.trim()) {
       setFormError(
         `Lengkapi nama pelanggan, ${preset.modelLabel.toLowerCase()}, dan ${preset.detailLabel.toLowerCase()}.`
       );
@@ -136,7 +146,7 @@ export function PosIntakeTab({
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       ticketNo,
       receivedAt: new Date().toISOString(),
-      customerName: customerName.trim(),
+      customerName: customerName.trim() || (isFnb ? deviceModel.trim() : 'Pelanggan Umum'),
       customerPhone: customerPhone.trim(),
       deviceKind,
       deviceModel: deviceModel.trim(),
@@ -261,222 +271,442 @@ export function PosIntakeTab({
             <PackagePlus className="h-5 w-5 text-zinc-400" aria-hidden="true" />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="intake-customer"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                Nama Pelanggan *
-              </label>
-              <input
-                id="intake-customer"
-                type="text"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Nama pemilik unit"
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="intake-phone"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                No. HP / WhatsApp
-              </label>
-              <input
-                id="intake-phone"
-                type="tel"
-                value={customerPhone}
-                onChange={(e) => setCustomerPhone(e.target.value)}
-                placeholder="08xxxxxxxxxx"
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </div>
-          </div>
+          {isFnb ? (
+            <>
+              {/* Quick Dine-in / Takeaway / Delivery toggle */}
+              <div>
+                <span className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
+                  {preset.kindLabel}
+                </span>
+                <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                  {preset.kindOptions.map((opt) => {
+                    const active = deviceKind === opt;
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setDeviceKind(opt)}
+                        aria-pressed={active}
+                        className={`min-h-10 rounded-lg border px-2 py-2 text-xs font-semibold transition-colors ${
+                          active
+                            ? 'border-blue-600 bg-blue-600 text-white'
+                            : 'border-zinc-200 bg-[#FAFAFA] text-zinc-700 hover:border-zinc-300 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-300'
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="intake-kind"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                {preset.kindLabel}
-              </label>
-              <select
-                id="intake-kind"
-                value={deviceKind}
-                onChange={(e) => setDeviceKind(e.target.value as IntakeDeviceKind)}
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              >
-                {preset.kindOptions.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label
-                htmlFor="intake-model"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                {preset.modelLabel} *
-              </label>
-              <input
-                id="intake-model"
-                type="text"
-                value={deviceModel}
-                onChange={(e) => setDeviceModel(e.target.value)}
-                placeholder={preset.modelPlaceholder}
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </div>
-          </div>
+              <div>
+                <label
+                  htmlFor="intake-model"
+                  className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                >
+                  Nomor Meja / Nama Tamu *
+                </label>
+                <input
+                  id="intake-model"
+                  type="text"
+                  value={deviceModel}
+                  onChange={(e) => setDeviceModel(e.target.value)}
+                  placeholder="Contoh: Meja 04 / Budi (Takeaway)"
+                  className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2.5 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                />
+              </div>
 
-          {(preset.showSerialField || preset.showConditionField) && (
-            <div
-              className={`grid grid-cols-1 gap-3 ${
-                preset.showSerialField && preset.showConditionField ? 'sm:grid-cols-2' : ''
-              }`}
-            >
-              {preset.showSerialField && (
-                <div>
-                  <label
-                    htmlFor="intake-sn"
-                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-                  >
-                    {preset.serialLabel}
-                  </label>
-                  <input
-                    id="intake-sn"
-                    type="text"
-                    value={serialOrImei}
-                    onChange={(e) => setSerialOrImei(e.target.value)}
-                    placeholder={preset.serialPlaceholder}
-                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-                  />
+              <div>
+                <label
+                  htmlFor="intake-complaint"
+                  className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                >
+                  Daftar Pesanan / Menu *
+                </label>
+                <textarea
+                  id="intake-complaint"
+                  rows={3}
+                  value={complaint}
+                  onChange={(e) => setComplaint(e.target.value)}
+                  placeholder="Contoh: 2x Kopi Susu (Less Sugar), 1x Nasi Goreng..."
+                  className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2.5 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="intake-est-cost"
+                  className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                >
+                  Estimasi Total (Rp) — opsional
+                </label>
+                <input
+                  id="intake-est-cost"
+                  type="number"
+                  min="0"
+                  value={estimatedCost}
+                  onChange={(e) => setEstimatedCost(e.target.value)}
+                  placeholder="0"
+                  className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2.5 font-mono text-sm text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowMoreOptions((prev) => !prev)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+              >
+                {showMoreOptions ? (
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>
+                  {showMoreOptions
+                    ? 'Sembunyikan catatan tambahan'
+                    : 'Tambah catatan dapur, opsi saji, atau DP'}
+                </span>
+              </button>
+
+              {showMoreOptions && (
+                <div className="space-y-3 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="intake-customer"
+                        className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                      >
+                        Nama Pemesan
+                      </label>
+                      <input
+                        id="intake-customer"
+                        type="text"
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        placeholder="Opsional"
+                        className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="intake-phone"
+                        className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                      >
+                        No. WhatsApp
+                      </label>
+                      <input
+                        id="intake-phone"
+                        type="tel"
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="Opsional"
+                        className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="intake-condition"
+                      className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                    >
+                      {preset.conditionLabel}
+                    </label>
+                    <input
+                      id="intake-condition"
+                      type="text"
+                      value={physicalCondition}
+                      onChange={(e) => setPhysicalCondition(e.target.value)}
+                      placeholder={preset.conditionPlaceholder}
+                      className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                    />
+                  </div>
+
+                  <div>
+                    <span className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
+                      {preset.tagsLabel}
+                    </span>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {preset.tagOptions.map((item) => {
+                        const selected = accessories.includes(item);
+                        return (
+                          <button
+                            key={item}
+                            type="button"
+                            onClick={() => toggleAccessory(item)}
+                            aria-pressed={selected}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                              selected
+                                ? 'border-blue-600 bg-blue-600/8 text-blue-700 dark:border-blue-400 dark:bg-blue-500/15 dark:text-blue-300'
+                                : 'border-zinc-200 bg-[#FAFAFA] text-zinc-600 hover:border-zinc-300 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-400'
+                            }`}
+                          >
+                            {item}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="intake-dp"
+                        className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                      >
+                        DP Awal (Rp)
+                      </label>
+                      <input
+                        id="intake-dp"
+                        type="number"
+                        min="0"
+                        value={deposit}
+                        onChange={(e) => setDeposit(e.target.value)}
+                        placeholder="0"
+                        className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="intake-est-time"
+                        className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                      >
+                        {preset.estimateDoneLabel}
+                      </label>
+                      <input
+                        id="intake-est-time"
+                        type="text"
+                        value={estimatedDone}
+                        onChange={(e) => setEstimatedDone(e.target.value)}
+                        placeholder={preset.estimateDoneDefault}
+                        className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
-              {preset.showConditionField && (
+            </>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label
-                    htmlFor="intake-condition"
+                    htmlFor="intake-customer"
                     className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
                   >
-                    {preset.conditionLabel}
+                    Nama Pelanggan *
                   </label>
                   <input
-                    id="intake-condition"
+                    id="intake-customer"
                     type="text"
-                    value={physicalCondition}
-                    onChange={(e) => setPhysicalCondition(e.target.value)}
-                    placeholder={preset.conditionPlaceholder}
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="Nama pemilik unit"
                     className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
                   />
                 </div>
-              )}
-            </div>
-          )}
-
-          <div>
-            <label
-              htmlFor="intake-complaint"
-              className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-            >
-              {preset.detailLabel} *
-            </label>
-            <textarea
-              id="intake-complaint"
-              rows={2}
-              value={complaint}
-              onChange={(e) => setComplaint(e.target.value)}
-              placeholder={preset.detailPlaceholder}
-              className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-            />
-          </div>
-
-          {/* Tag / Kelengkapan / Opsi Penyajian */}
-          <div>
-            <span className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
-              {preset.tagsLabel}
-            </span>
-            <div className="mt-2 grid grid-cols-2 gap-1.5">
-              {preset.tagOptions.map((item) => {
-                const selected = accessories.includes(item);
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => toggleAccessory(item)}
-                    aria-pressed={selected}
-                    className={`min-h-8 rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition-colors ${
-                      selected
-                        ? 'border-blue-600 bg-blue-600/8 text-blue-700 dark:border-blue-400 dark:bg-blue-500/15 dark:text-blue-300'
-                        : 'border-zinc-200 bg-[#FAFAFA] text-zinc-600 hover:border-zinc-300 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-400'
-                    }`}
+                <div>
+                  <label
+                    htmlFor="intake-phone"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
                   >
-                    {item}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                    No. HP / WhatsApp
+                  </label>
+                  <input
+                    id="intake-phone"
+                    type="tel"
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="08xxxxxxxxxx"
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                </div>
+              </div>
 
-          {/* Estimasi & DP */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div>
-              <label
-                htmlFor="intake-est-cost"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                {preset.estimateCostLabel}
-              </label>
-              <input
-                id="intake-est-cost"
-                type="number"
-                min="0"
-                value={estimatedCost}
-                onChange={(e) => setEstimatedCost(e.target.value)}
-                placeholder="0"
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="intake-dp"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                DP Awal (Rp)
-              </label>
-              <input
-                id="intake-dp"
-                type="number"
-                min="0"
-                value={deposit}
-                onChange={(e) => setDeposit(e.target.value)}
-                placeholder="0"
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="intake-est-time"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                {preset.estimateDoneLabel}
-              </label>
-              <input
-                id="intake-est-time"
-                type="text"
-                value={estimatedDone}
-                onChange={(e) => setEstimatedDone(e.target.value)}
-                placeholder={preset.estimateDoneDefault}
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </div>
-          </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="intake-kind"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    {preset.kindLabel}
+                  </label>
+                  <select
+                    id="intake-kind"
+                    value={deviceKind}
+                    onChange={(e) => setDeviceKind(e.target.value as IntakeDeviceKind)}
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  >
+                    {preset.kindOptions.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="intake-model"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    {preset.modelLabel} *
+                  </label>
+                  <input
+                    id="intake-model"
+                    type="text"
+                    value={deviceModel}
+                    onChange={(e) => setDeviceModel(e.target.value)}
+                    placeholder={preset.modelPlaceholder}
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                </div>
+              </div>
+
+              {(preset.showSerialField || preset.showConditionField) && (
+                <div
+                  className={`grid grid-cols-1 gap-3 ${
+                    preset.showSerialField && preset.showConditionField ? 'sm:grid-cols-2' : ''
+                  }`}
+                >
+                  {preset.showSerialField && (
+                    <div>
+                      <label
+                        htmlFor="intake-sn"
+                        className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                      >
+                        {preset.serialLabel}
+                      </label>
+                      <input
+                        id="intake-sn"
+                        type="text"
+                        value={serialOrImei}
+                        onChange={(e) => setSerialOrImei(e.target.value)}
+                        placeholder={preset.serialPlaceholder}
+                        className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                      />
+                    </div>
+                  )}
+                  {preset.showConditionField && (
+                    <div>
+                      <label
+                        htmlFor="intake-condition"
+                        className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                      >
+                        {preset.conditionLabel}
+                      </label>
+                      <input
+                        id="intake-condition"
+                        type="text"
+                        value={physicalCondition}
+                        onChange={(e) => setPhysicalCondition(e.target.value)}
+                        placeholder={preset.conditionPlaceholder}
+                        className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="intake-complaint"
+                  className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                >
+                  {preset.detailLabel} *
+                </label>
+                <textarea
+                  id="intake-complaint"
+                  rows={2}
+                  value={complaint}
+                  onChange={(e) => setComplaint(e.target.value)}
+                  placeholder={preset.detailPlaceholder}
+                  className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                />
+              </div>
+
+              {/* Tag / Kelengkapan */}
+              <div>
+                <span className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
+                  {preset.tagsLabel}
+                </span>
+                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  {preset.tagOptions.map((item) => {
+                    const selected = accessories.includes(item);
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => toggleAccessory(item)}
+                        aria-pressed={selected}
+                        className={`min-h-8 rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition-colors ${
+                          selected
+                            ? 'border-blue-600 bg-blue-600/8 text-blue-700 dark:border-blue-400 dark:bg-blue-500/15 dark:text-blue-300'
+                            : 'border-zinc-200 bg-[#FAFAFA] text-zinc-600 hover:border-zinc-300 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-400'
+                        }`}
+                      >
+                        {item}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Estimasi & DP */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label
+                    htmlFor="intake-est-cost"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    {preset.estimateCostLabel}
+                  </label>
+                  <input
+                    id="intake-est-cost"
+                    type="number"
+                    min="0"
+                    value={estimatedCost}
+                    onChange={(e) => setEstimatedCost(e.target.value)}
+                    placeholder="0"
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="intake-dp"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    DP Awal (Rp)
+                  </label>
+                  <input
+                    id="intake-dp"
+                    type="number"
+                    min="0"
+                    value={deposit}
+                    onChange={(e) => setDeposit(e.target.value)}
+                    placeholder="0"
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="intake-est-time"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    {preset.estimateDoneLabel}
+                  </label>
+                  <input
+                    id="intake-est-time"
+                    type="text"
+                    value={estimatedDone}
+                    onChange={(e) => setEstimatedDone(e.target.value)}
+                    placeholder={preset.estimateDoneDefault}
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                </div>
+              </div>
+            </>
+          )}
 
           {formError && (
             <p className="text-xs font-medium text-red-600 dark:text-red-400">{formError}</p>
@@ -678,6 +908,25 @@ export function PosIntakeTab({
                     </p>
 
                     <div className="no-print flex flex-wrap items-center gap-2">
+                      {isFnb && (() => {
+                        const idx = preset.statusOptions.indexOf(rec.status);
+                        const nextStatus =
+                          idx >= 0 && idx < preset.statusOptions.length - 1
+                            ? preset.statusOptions[idx + 1]
+                            : null;
+                        if (!nextStatus) return null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => updateStatus(rec.id, nextStatus)}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 whitespace-nowrap dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+                          >
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{nextStatus}</span>
+                          </button>
+                        );
+                      })()}
+
                       <button
                         type="button"
                         onClick={() => onSendToCashier(rec)}
