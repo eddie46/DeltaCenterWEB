@@ -319,8 +319,16 @@ export async function ensurePosSheetsExist(
 }
 
 function normalizeDeviceKind(val: string | undefined): DeviceKind {
-  if (val === 'Laptop' || val === 'Elektronik Lainnya') return val;
-  return 'HP';
+  const allowed: DeviceKind[] = [
+    'HP',
+    'Laptop',
+    'Elektronik Lainnya',
+    'Dine-in',
+    'Takeaway',
+    'Delivery',
+    'Penjualan Langsung',
+  ];
+  return allowed.includes(val as DeviceKind) ? (val as DeviceKind) : 'HP';
 }
 
 function normalizeRepairStatus(val: string | undefined): RepairStatus {
@@ -328,6 +336,9 @@ function normalizeRepairStatus(val: string | undefined): RepairStatus {
     'Antri Cek',
     'Sedang Dikerjakan',
     'Menunggu Sparepart',
+    'Menunggu Diproses',
+    'Sedang Disiapkan',
+    'Siap Saji',
     'Selesai',
     'Sudah Diambil',
   ];
@@ -351,6 +362,14 @@ function normalizeStockCategory(val: string | undefined): StockCategory {
     'Sparepart Laptop',
     'Aksesoris',
     'Elektronik & Lainnya',
+    'Makanan',
+    'Minuman',
+    'Snack & Dessert',
+    'Paket / Combo',
+    'Produk Utama',
+    'Kebutuhan Harian',
+    'Perlengkapan',
+    'Lainnya',
   ];
   return allowed.includes(val as StockCategory)
     ? (val as StockCategory)

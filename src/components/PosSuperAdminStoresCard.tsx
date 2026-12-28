@@ -28,11 +28,13 @@ import {
   STORE_PLAN_OPTIONS,
   updatePlatformRequireApproval,
   updateStoreAdminNoteBySuperAdmin,
+  updateStoreBusinessTypeBySuperAdmin,
   updateStoreLicenseBySuperAdmin,
   updateStoreStatusBySuperAdmin,
   type DbStore,
 } from '../lib/firebaseDb';
-import type { AccountStatus, StorePlanType } from '../types/pos';
+import { getBusinessPreset, STORE_BUSINESS_OPTIONS } from '../lib/businessPresets';
+import type { AccountStatus, StoreBusinessType, StorePlanType } from '../types/pos';
 
 type FilterTab = 'semua' | 'menunggu' | 'aktif' | 'kedaluwarsa' | 'diblokir';
 
@@ -173,6 +175,30 @@ export function PosSuperAdminStoresCard() {
     } catch (err: unknown) {
       setError(
         err instanceof Error ? err.message : 'Gagal mengubah status toko.'
+      );
+    } finally {
+      setBusyStoreId(null);
+    }
+  };
+
+  const handleChangeBusinessType = async (
+    store: DbStore,
+    businessType: StoreBusinessType
+  ) => {
+    setBusyStoreId(store.id);
+    setNotice(null);
+    setError(null);
+    try {
+      await updateStoreBusinessTypeBySuperAdmin(store.id, businessType);
+      setStores((prev) =>
+        prev.map((s) => (s.id === store.id ? { ...s, businessType } : s))
+      );
+      setNotice(
+        `Jenis usaha toko "${store.name}" diubah ke ${getBusinessPreset(businessType).label}.`
+      );
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : 'Gagal mengubah jenis usaha toko.'
       );
     } finally {
       setBusyStoreId(null);
@@ -457,12 +483,32 @@ export function PosSuperAdminStoresCard() {
                           {s.ownerEmail}
                           {s.phone ? ` · ${s.phone}` : ''}
                         </p>
-                        {s.adminNote && (
-                          <p className="mt-1 inline-flex items-center gap-1 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                            <StickyNote className="h-3 w-3 shrink-0" />
-                            <span>{s.adminNote}</span>
-                          </p>
-                        )}
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <select
+                            aria-label={`Jenis usaha ${s.name}`}
+                            disabled={isBusy}
+                            value={s.businessType ?? 'service'}
+                            onChange={(e) =>
+                              void handleChangeBusinessType(
+                                s,
+                                e.target.value as StoreBusinessType
+                              )
+                            }
+                            className="rounded-md border border-zinc-200 bg-[#FAFAFA] px-1.5 py-0.5 text-[10px] font-medium text-zinc-700 focus:border-blue-600 focus:outline-none disabled:opacity-50 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-300"
+                          >
+                            {STORE_BUSINESS_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                          {s.adminNote && (
+                            <p className="inline-flex items-center gap-1 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                              <StickyNote className="h-3 w-3 shrink-0" />
+                              <span>{s.adminNote}</span>
+                            </p>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3 pr-3">

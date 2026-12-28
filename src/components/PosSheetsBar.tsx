@@ -71,6 +71,7 @@ export function PosSheetsBar({
   const [sheetInput, setSheetInput] = useState('');
   const [inputError, setInputError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingSheetAction | null>(null);
+  const isStoreAdmin = user.role === 'admin_toko';
 
   const handleConnectSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -130,7 +131,7 @@ export function PosSheetsBar({
                 {user.displayName || 'Teknisi Delta Center'}
               </p>
               <p className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
-                {user.email}
+                {user.email} · {isStoreAdmin ? 'Pemilik Toko' : 'Karyawan (Akses Terbatas)'}
               </p>
             </div>
           </div>
@@ -148,7 +149,17 @@ export function PosSheetsBar({
 
         {/* Bottom Row: Google Sheets Connection & Sync Controls */}
         <div className="mt-3.5 space-y-3">
-          {!hasAccessToken ? (
+          {!linkedSheet && !isStoreAdmin ? (
+            <div className="flex items-start gap-2.5 text-xs text-zinc-600 dark:text-zinc-400">
+              <FileSpreadsheet
+                className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400 dark:text-zinc-500"
+                aria-hidden="true"
+              />
+              <span>
+                Menunggu pemilik toko menghubungkan Google Sheets toko. Pengaturan pembuatan dan penggantian Sheet hanya dapat dilakukan oleh pemilik toko.
+              </span>
+            </div>
+          ) : !hasAccessToken ? (
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-2.5 text-xs text-zinc-600 dark:text-zinc-400">
                 <FileSpreadsheet
@@ -156,11 +167,23 @@ export function PosSheetsBar({
                   aria-hidden="true"
                 />
                 <span>
-                  Login Google Anda diingat. Klik tombol di samping untuk mengaktifkan kembali koneksi{' '}
-                  <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
-                    Google Sheets
-                  </strong>
-                  {linkedSheet ? ` (${linkedSheet.title})` : ''}.
+                  {isStoreAdmin ? (
+                    <>
+                      Login Google Anda diingat. Klik tombol di samping untuk mengaktifkan kembali koneksi{' '}
+                      <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
+                        Google Sheets
+                      </strong>
+                      {linkedSheet ? ` (${linkedSheet.title})` : ''}.
+                    </>
+                  ) : (
+                    <>
+                      Google Sheets toko{' '}
+                      <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
+                        {linkedSheet?.title}
+                      </strong>{' '}
+                      sudah disetel pemilik toko. Klik tombol di samping untuk memuat atau menyimpan data bersama.
+                    </>
+                  )}
                 </span>
               </div>
               <button
@@ -307,16 +330,18 @@ export function PosSheetsBar({
                   <span>Simpan ke Sheets</span>
                 </button>
 
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={onUnlinkSheet}
-                  aria-label="Putuskan tautan spreadsheet"
-                  title="Ganti spreadsheet"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-900 disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100"
-                >
-                  <Unlink className="h-3.5 w-3.5" />
-                </button>
+                {isStoreAdmin && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={onUnlinkSheet}
+                    aria-label="Putuskan tautan spreadsheet"
+                    title="Ganti spreadsheet"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-900 disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100"
+                  >
+                    <Unlink className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           )}

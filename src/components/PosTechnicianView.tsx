@@ -19,8 +19,10 @@ import {
   Search,
   Settings,
   Trash2,
+  UtensilsCrossed,
   Wrench,
 } from 'lucide-react';
+import { getBusinessPreset } from '../lib/businessPresets';
 import { trackEvent } from '../lib/analytics';
 import {
   auth,
@@ -79,7 +81,7 @@ interface CatalogService {
   stockItemId?: string;
   stockQty?: number;
   name: string;
-  category: Exclude<ServiceCategory, 'Semua'>;
+  category: string;
   price: number;
 }
 
@@ -247,15 +249,19 @@ function loadPurchaseOrders(scope = 'default'): PurchaseOrder[] {
   }
 }
 
-function generateAutoSku(category: StockCategory): string {
+function generateAutoSku(
+  category: StockCategory,
+  prefixes?: Partial<Record<StockCategory, string>>
+): string {
   const prefix =
-    category === 'Sparepart HP'
+    prefixes?.[category] ??
+    (category === 'Sparepart HP'
       ? 'HP'
       : category === 'Sparepart Laptop'
         ? 'LT'
         : category === 'Aksesoris'
           ? 'AKS'
-          : 'ELK';
+          : 'ELK');
   const seq = String(Math.floor(100 + Math.random() * 900));
   return `${prefix}-${seq}`;
 }
@@ -371,12 +377,19 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   }, [accountState]);
 
   const activeStoreId = activeStore?.id ?? null;
+  const businessType = activeStore?.businessType ?? 'service';
+  const preset = getBusinessPreset(businessType);
+
+  const cashierCategories = useMemo<string[]>(() => {
+    if (businessType === 'service') return SERVICE_CATEGORIES;
+    return ['Semua', ...preset.stockCategories];
+  }, [businessType, preset.stockCategories]);
 
   const [activeSection, setActiveSection] = useState<PosSection>('beranda');
   const [shopSettings, setShopSettings] = useState<PosShopSettings>(loadShopSettings);
 
   // Catalog filter
-  const [selectedCategory, setSelectedCategory] = useState<ServiceCategory>('Semua');
+  const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
   const [catalogSearch, setCatalogSearch] = useState('');
 
   // History / Rekap filter
@@ -386,8 +399,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   // Custom item form
   const [customName, setCustomName] = useState('');
   const [customPrice, setCustomPrice] = useState('');
-  const [customCategory, setCustomCategory] =
-    useState<Exclude<ServiceCategory, 'Semua'>>('Servis HP');
+  const [customCategory, setCustomCategory] = useState<string>('Servis HP');
 
   // Active order / ticket state
   const [invoiceNo, setInvoiceNo] = useState<string>(generateInvoiceNumber);
@@ -449,9 +461,24 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
         setActiveSection('pengaturan');
       } else if (next.store) {
         const mapped = storeToShopSettings(next.store);
+        const nextPreset = getBusinessPreset(next.store.businessType);
         setShopSettings(mapped);
         setWarranty(mapped.defaultWarranty);
         setLinkedSheet(storeToLinkedSheet(next.store));
+        setDeviceKind(nextPreset.kindOptions[0]);
+        setSelectedCategory('Semua');
+        setCustomCategory(
+          nextPreset.id === 'service' ? 'Servis HP' : nextPreset.stockDefaultCategory
+        );
+        if (!nextPreset.showIntakeTab) {
+          setActiveSection((cur) => (cur === 'service' ? 'beranda' : cur));
+        }
+        if (nextPreset.id !== 'service') {
+          setCart((cur) =>
+            cur.length === 1 && cur[0].id === 'init-diag' ? [] : cur
+          );
+          setPaidInput((cur) => (cur === '50000' ? '0' : cur));
+        }
       }
       setAccessToken(getAccessToken());
       trackEvent(
@@ -647,8 +674,10 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   };
 
   const handleExportBackupJson = () => {
+    if (user?.role !== 'admin_toko') return;
     const payload = {
       exportedAt: new Date().toISOString(),
+      businessType,
       shopSettings,
       intakeRecords,
       stockItems,
@@ -721,7 +750,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   };
 
   const handleCreateSpreadsheet = async (title: string) => {
-    if (!accessToken || !user) return;
+    if (!accessToken || !user || user.role !== 'admin_toko') return;
     setIsSheetBusy(true);
     setSyncError(null);
     try {
@@ -757,7 +786,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   };
 
   const handleConnectExistingSpreadsheet = async (spreadsheetId: string) => {
-    if (!accessToken || !user) return;
+    if (!accessToken || !user || user.role !== 'admin_toko') return;
     setIsSheetBusy(true);
     setSyncError(null);
     try {
@@ -863,6 +892,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   };
 
   const handleUnlinkSheet = () => {
+    if (user?.role !== 'admin_toko') return;
     setLinkedSheet(null);
     setHasUnsyncedChanges(false);
     setSyncError(null);
@@ -909,6 +939,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   const handleStockItemsChange = (
     updater: (prev: StockItem[]) => StockItem[]
   ) => {
+    if (user?.role !== 'admin_toko') return;
     const prev = stockRef.current;
     const next = updater(prev);
     stockRef.current = next;
@@ -921,6 +952,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   const handlePurchaseOrdersChange = (
     updater: (prev: PurchaseOrder[]) => PurchaseOrder[]
   ) => {
+    if (user?.role !== 'admin_toko') return;
     const prev = poRef.current;
     const next = updater(prev);
     poRef.current = next;
@@ -939,6 +971,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     receivedMap: Record<string, number>;
     addMissingToStock: boolean;
   }) => {
+    if (user?.role !== 'admin_toko') return;
     const targetPo = poRef.current.find((o) => o.id === orderId);
     if (!targetPo) return;
 
@@ -978,7 +1011,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
       } else if (addMissingToStock) {
         nextStock.unshift({
           id: `stk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          sku: item.sku || generateAutoSku(item.category),
+          sku: item.sku || generateAutoSku(item.category, preset.stockSkuPrefixes),
           name: item.name,
           category: item.category,
           buyPrice: item.unitCost,
@@ -1016,11 +1049,13 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
       stockItemId: item.id,
       stockQty: item.quantity,
       name: item.name,
-      category: 'Sparepart',
+      category: businessType === 'service' ? 'Sparepart' : item.category,
       price: item.sellPrice,
     }));
-    return [...TECHNICIAN_CATALOG, ...stockCatalog];
-  }, [stockItems]);
+    return businessType === 'service'
+      ? [...TECHNICIAN_CATALOG, ...stockCatalog]
+      : stockCatalog;
+  }, [stockItems, businessType]);
 
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
@@ -1110,7 +1145,8 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   };
 
   const handleSendToCashier = (record: IntakeRecord) => {
-    setInvoiceNo(record.ticketNo.replace('DC-IN-', 'DC-'));
+    const invPrefix = preset.ticketPrefix === 'DC-IN' ? 'DC-' : 'ORD-';
+    setInvoiceNo(record.ticketNo.replace(`${preset.ticketPrefix}-`, invPrefix));
     setCustomerName(record.customerName);
     setCustomerPhone(record.customerPhone);
     setDeviceKind(record.deviceKind);
@@ -1118,24 +1154,37 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     setCart([
       {
         id: `intake-${record.id}`,
-        name: `Servis ${record.deviceKind}: ${record.deviceModel}`,
+        name:
+          businessType === 'fnb'
+            ? `${record.deviceKind} (${record.deviceModel}): ${record.complaint}`
+            : `Servis ${record.deviceKind}: ${record.deviceModel}`,
         category:
-          record.deviceKind === 'HP'
-            ? 'Servis HP'
-            : record.deviceKind === 'Laptop'
-              ? 'Servis Laptop'
-              : 'Elektronik & Lainnya',
-        price: record.estimatedCost > 0 ? record.estimatedCost : 50000,
+          businessType === 'fnb'
+            ? preset.stockDefaultCategory
+            : record.deviceKind === 'HP'
+              ? 'Servis HP'
+              : record.deviceKind === 'Laptop'
+                ? 'Servis Laptop'
+                : 'Elektronik & Lainnya',
+        price: record.estimatedCost > 0 ? record.estimatedCost : businessType === 'fnb' ? 0 : 50000,
         qty: 1,
       },
     ]);
     setDiscountInput('0');
-    setPaidInput(String(record.deposit > 0 ? record.deposit : record.estimatedCost || 50000));
+    setPaidInput(
+      String(
+        record.deposit > 0
+          ? record.deposit
+          : record.estimatedCost > 0
+            ? record.estimatedCost
+            : 0
+      )
+    );
     setPaymentStatus(
       record.deposit > 0 && record.deposit < record.estimatedCost ? 'DP' : 'Lunas'
     );
     setActiveSection('kasir');
-    setSavedNotice(`Data unit ${record.ticketNo} dimuat ke kasir.`);
+    setSavedNotice(`Data ${record.ticketNo} dimuat ke kasir.`);
     setTimeout(() => setSavedNotice(null), 4000);
   };
 
@@ -1161,14 +1210,14 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     }).format(tx.createdAt ? new Date(tx.createdAt) : new Date());
 
     const lines = [
-      `${shopSettings.shopName.toUpperCase()} — NOTA SERVIS & KASIR`,
+      `${shopSettings.shopName.toUpperCase()} — ${preset.receiptTitle}`,
       ...(shopSettings.address ? [shopSettings.address] : []),
       ...(shopSettings.phone ? [`WA/Telp  : ${shopSettings.phone}`] : []),
       `No. Nota : ${tx.invoiceNo}`,
       `Tanggal  : ${dateStr}`,
-      `Pelanggan: ${tx.customerName.trim() || 'Umum'}`,
-      `Perangkat: ${tx.deviceKind}${tx.deviceDetail.trim() ? ` — ${tx.deviceDetail.trim()}` : ''}`,
-      `Garansi  : ${tx.warranty}`,
+      `Pelanggan: ${tx.customerName.trim() || preset.cashierDefaultCustomer}`,
+      `${preset.kindLabel}: ${tx.deviceKind}${tx.deviceDetail.trim() && tx.deviceDetail.trim() !== '-' ? ` — ${tx.deviceDetail.trim()}` : ''}`,
+      ...(preset.showWarrantyField ? [`Garansi  : ${tx.warranty}`] : []),
       '------------------------------------',
       ...tx.items.map(
         (item) => `${item.name} (${item.qty}x) : ${formatRupiah(item.price * item.qty)}`
@@ -1196,11 +1245,11 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       invoiceNo,
       createdAt: new Date().toISOString(),
-      customerName: customerName.trim() || 'Pelanggan Umum',
+      customerName: customerName.trim() || preset.cashierDefaultCustomer,
       customerPhone: customerPhone.trim(),
       deviceKind,
       deviceDetail: deviceDetail.trim() || '-',
-      warranty,
+      warranty: preset.showWarrantyField ? warranty : 'Tanpa Garansi',
       paymentMethod,
       paymentStatus: effectiveStatus,
       items: cart,
@@ -1266,6 +1315,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   };
 
   const handleDeleteTx = (txId: string) => {
+    if (user?.role !== 'admin_toko') return;
     const nextTransactions = txRef.current.filter((tx) => tx.id !== txId);
     txRef.current = nextTransactions;
     setTransactions(nextTransactions);
@@ -1283,7 +1333,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   };
 
   const handleExportCsv = () => {
-    if (transactions.length === 0) return;
+    if (user?.role !== 'admin_toko' || transactions.length === 0) return;
     const header = [
       'No Nota',
       'Tanggal',
@@ -1320,9 +1370,11 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
 
   // Summary stats for Beranda POS & History/Rekap
   const activeServiceCount = intakeRecords.filter(
-    (r) => r.status !== 'Sudah Diambil'
+    (r) => !preset.completedStatuses.includes(r.status)
   ).length;
-  const readyServiceCount = intakeRecords.filter((r) => r.status === 'Selesai').length;
+  const readyServiceCount = intakeRecords.filter(
+    (r) => r.status === preset.readyStatus
+  ).length;
   const lowStockCount = stockItems.filter((i) => i.quantity <= i.minStock).length;
 
   const todayRevenue = useMemo(() => {
@@ -1418,8 +1470,14 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   }
 
   const isSuperAdmin = user.role === 'super_admin';
+  const isStoreAdmin = user.role === 'admin_toko';
+  const isEmployee = user.role === 'pengguna';
+  const showSheetsBanner =
+    !isSuperAdmin &&
+    activeSection !== 'pengaturan' &&
+    ((isStoreAdmin && !linkedSheet) || (Boolean(linkedSheet) && hasUnsyncedChanges));
 
-  const statusBanner = (cloudError || (!isSuperAdmin && activeSection !== 'pengaturan' && (!linkedSheet || hasUnsyncedChanges))) && (
+  const statusBanner = (cloudError || showSheetsBanner) && (
     <div className="no-print space-y-2">
       {cloudError && (
         <div
@@ -1439,7 +1497,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           </button>
         </div>
       )}
-      {!isSuperAdmin && activeSection !== 'pengaturan' && (!linkedSheet || hasUnsyncedChanges) && (
+      {showSheetsBanner && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
           <div className="flex items-center gap-2">
             <FileSpreadsheet className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
@@ -1527,6 +1585,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
         {statusBanner}
         <PosBerandaView
           user={user}
+          businessType={businessType}
           shopSettings={shopSettings}
           linkedSheet={linkedSheet}
           hasUnsyncedChanges={hasUnsyncedChanges}
@@ -1552,16 +1611,16 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     { title: string; subtitle: string }
   > = {
     service: {
-      title: 'Service & Penerimaan Barang',
-      subtitle: 'Catat unit masuk HP, Laptop & elektronik, pantau progres, lalu proses ke kasir.',
+      title: preset.intakeHeading,
+      subtitle: preset.intakeSubheading,
     },
     kasir: {
-      title: 'Kasir Aktif',
-      subtitle: 'Buat nota servis & sparepart, atur diskon atau DP, lalu cetak atau salin nota.',
+      title: preset.cashierTitle,
+      subtitle: preset.cashierSubtitle,
     },
     stok: {
-      title: 'Stok Sparepart & Barang',
-      subtitle: 'Kelola persediaan sparepart HP, Laptop, dan aksesoris yang terhubung ke Kasir.',
+      title: preset.stockHeading,
+      subtitle: preset.stockSubheading,
     },
     po: {
       title: 'Purchase Order (PO)',
@@ -1578,22 +1637,28 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           ? 'Kelola toko terdaftar, mode persetujuan, dan profil nota.'
           : user.role === 'admin_toko'
             ? 'Kelola karyawan toko, profil toko, format nota, dan cadangan data.'
-            : 'Lihat informasi akun, profil toko, dan unduh cadangan data.',
+            : 'Lihat informasi akun dan profil toko.',
     },
   };
 
-  const navItems: Array<{
+  const IntakeIcon = businessType === 'fnb' ? UtensilsCrossed : Wrench;
+  const allNavItems: Array<{
     id: Exclude<PosSection, 'beranda'>;
     label: string;
     icon: typeof Wrench;
   }> = [
-    { id: 'service', label: 'Service', icon: Wrench },
+    ...(preset.showIntakeTab
+      ? [{ id: 'service' as const, label: preset.intakeTabLabel, icon: IntakeIcon }]
+      : []),
     { id: 'kasir', label: 'Kasir', icon: Receipt },
-    { id: 'stok', label: 'Stok', icon: Boxes },
+    { id: 'stok', label: preset.stockTabLabel, icon: Boxes },
     { id: 'po', label: 'PO', icon: ClipboardList },
     { id: 'riwayat', label: 'History / Rekap', icon: History },
     { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
   ];
+  const navItems = isEmployee
+    ? allNavItems.filter((item) => item.id !== 'po')
+    : allNavItems;
 
   return (
     <div className="space-y-6">
@@ -1662,28 +1727,35 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
 
       {statusBanner}
 
-      {activeSection === 'service' ? (
+      {activeSection === 'service' && preset.showIntakeTab ? (
         <PosIntakeTab
           records={intakeRecords}
+          businessType={businessType}
+          shopName={shopSettings.shopName}
+          canDelete={!isEmployee}
           onRecordsChange={handleIntakeRecordsChange}
           onSendToCashier={handleSendToCashier}
         />
       ) : activeSection === 'stok' ? (
         <PosStockTab
           items={stockItems}
+          businessType={businessType}
+          canManage={isStoreAdmin}
           onItemsChange={handleStockItemsChange}
         />
-      ) : activeSection === 'po' ? (
+      ) : activeSection === 'po' && isStoreAdmin ? (
         <PosPurchaseOrderTab
           orders={purchaseOrders}
           stockItems={stockItems}
           shopSettings={shopSettings}
+          businessType={businessType}
           onOrdersChange={handlePurchaseOrdersChange}
           onReceiveOrderItems={handleReceivePoItems}
         />
       ) : activeSection === 'pengaturan' ? (
         <PosSettingsTab
           user={user}
+          businessType={businessType}
           storeOwnerUid={activeStore?.ownerUid ?? null}
           storePlanType={activeStore?.planType ?? null}
           storeExpiresAt={activeStore?.expiresAt ?? null}
@@ -1727,17 +1799,23 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                   type="search"
                   value={catalogSearch}
                   onChange={(e) => setCatalogSearch(e.target.value)}
-                  placeholder="Cari servis HP, laptop, sparepart..."
+                  placeholder={
+                    businessType === 'fnb'
+                      ? 'Cari menu makanan, minuman, snack...'
+                      : businessType === 'retail'
+                        ? 'Cari nama produk atau kategori...'
+                        : 'Cari servis HP, laptop, sparepart...'
+                  }
                   className="min-h-11 w-full rounded-xl border border-zinc-200 bg-white pl-10 pr-4 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100 dark:placeholder:text-zinc-500"
                 />
               </div>
 
               <div
                 role="group"
-                aria-label="Filter kategori layanan"
+                aria-label="Filter kategori"
                 className="flex flex-wrap items-center gap-1.5"
               >
-                {SERVICE_CATEGORIES.map((category) => {
+                {cashierCategories.map((category) => {
                   const active = selectedCategory === category;
                   return (
                     <button
@@ -1796,10 +1874,12 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
               })}
             </div>
 
-            {/* Custom Service / Sparepart Form */}
+            {/* Custom Item Form */}
             <div className="border-t border-zinc-200 pt-6 dark:border-zinc-800">
               <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                Tambah Jasa / Sparepart Kustom
+                {businessType === 'service'
+                  ? 'Tambah Jasa / Sparepart Kustom'
+                  : `Tambah ${preset.cashierItemLabel} Kustom`}
               </p>
               <form
                 onSubmit={handleAddCustomItem}
@@ -1809,21 +1889,28 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                   type="text"
                   value={customName}
                   onChange={(e) => setCustomName(e.target.value)}
-                  placeholder="Contoh: Ganti LCD MacBook Air M1"
+                  placeholder={
+                    businessType === 'fnb'
+                      ? 'Contoh: Kopi Tubruk / Extra Topping'
+                      : businessType === 'retail'
+                        ? 'Contoh: Kantong Belanja / Produk Custom'
+                        : 'Contoh: Ganti LCD MacBook Air M1'
+                  }
                   className="min-h-10 rounded-lg border border-zinc-200 bg-white px-3 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none sm:col-span-5 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
                 />
                 <select
                   aria-label="Kategori item kustom"
                   value={customCategory}
-                  onChange={(e) =>
-                    setCustomCategory(e.target.value as Exclude<ServiceCategory, 'Semua'>)
-                  }
+                  onChange={(e) => setCustomCategory(e.target.value)}
                   className="min-h-10 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none sm:col-span-3 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
                 >
-                  <option value="Servis HP">Servis HP</option>
-                  <option value="Servis Laptop">Servis Laptop</option>
-                  <option value="Elektronik & Lainnya">Elektronik & Lainnya</option>
-                  <option value="Sparepart">Sparepart</option>
+                  {cashierCategories
+                    .filter((cat) => cat !== 'Semua')
+                    .map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
                 </select>
                 <input
                   type="number"
@@ -1880,7 +1967,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                       type="text"
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="Pelanggan Umum"
+                      placeholder={preset.cashierDefaultCustomer}
                       className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
                     />
                   </div>
@@ -1902,13 +1989,17 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div
+                  className={`grid grid-cols-1 gap-2.5 ${
+                    preset.showWarrantyField ? 'sm:grid-cols-2' : ''
+                  }`}
+                >
                   <div>
                     <label
                       htmlFor="pos-device-kind"
                       className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
                     >
-                      Jenis Perangkat
+                      {preset.kindLabel}
                     </label>
                     <select
                       id="pos-device-kind"
@@ -1916,31 +2007,35 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                       onChange={(e) => setDeviceKind(e.target.value as DeviceKind)}
                       className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-1.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
                     >
-                      <option value="HP">HP / Smartphone</option>
-                      <option value="Laptop">Laptop / Notebook</option>
-                      <option value="Elektronik Lainnya">Elektronik Lainnya</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="pos-warranty"
-                      className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
-                    >
-                      Garansi Servis
-                    </label>
-                    <select
-                      id="pos-warranty"
-                      value={warranty}
-                      onChange={(e) => setWarranty(e.target.value)}
-                      className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-1.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-                    >
-                      {WARRANTY_OPTIONS.map((w) => (
-                        <option key={w} value={w}>
-                          {w}
+                      {preset.kindOptions.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
                         </option>
                       ))}
                     </select>
                   </div>
+                  {preset.showWarrantyField && (
+                    <div>
+                      <label
+                        htmlFor="pos-warranty"
+                        className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
+                      >
+                        Garansi Servis
+                      </label>
+                      <select
+                        id="pos-warranty"
+                        value={warranty}
+                        onChange={(e) => setWarranty(e.target.value)}
+                        className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-1.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                      >
+                        {WARRANTY_OPTIONS.map((w) => (
+                          <option key={w} value={w}>
+                            {w}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1948,14 +2043,14 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                     htmlFor="pos-device-detail"
                     className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
                   >
-                    Tipe Perangkat & Keluhan
+                    {preset.cashierDetailLabel}
                   </label>
                   <input
                     id="pos-device-detail"
                     type="text"
                     value={deviceDetail}
                     onChange={(e) => setDeviceDetail(e.target.value)}
-                    placeholder="Contoh: Asus VivoBook 14 · Tidak bisa charge / iPhone 12 · LCD retak"
+                    placeholder={preset.cashierDetailPlaceholder}
                     className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
                   />
                 </div>
@@ -2275,40 +2370,54 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           </div>
 
           {/* Summary Strip */}
-          <div className="grid grid-cols-1 gap-6 border-y border-zinc-200 py-6 sm:grid-cols-4 dark:border-zinc-800">
-            <div>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">Total Pemasukan</p>
-              <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
-                {formatRupiah(filteredRevenue)}
-              </p>
-              <p className="mt-1 font-mono text-[11px] text-zinc-500 tabular-nums dark:text-zinc-400">
-                Tunai {formatRupiah(methodBreakdown.Tunai)} · QRIS {formatRupiah(methodBreakdown.QRIS)} · Transfer {formatRupiah(methodBreakdown.Transfer)}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">Jumlah Transaksi</p>
-              <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
-                {filteredTransactions.length}
+          {isEmployee ? (
+            <div className="flex flex-wrap items-center justify-between gap-4 border-y border-zinc-200 py-5 dark:border-zinc-800">
+              <div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">Jumlah Transaksi</p>
+                <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+                  {filteredTransactions.length}
+                </p>
+              </div>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Rekap omzet, ekspor CSV, dan hapus nota hanya tersedia untuk pemilik toko.
               </p>
             </div>
-            <div>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">Sisa Piutang / DP</p>
-              <p className="mt-1 font-display text-2xl font-bold text-amber-600 tabular-nums dark:text-amber-400">
-                {formatRupiah(filteredReceivable)}
-              </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-6 border-y border-zinc-200 py-6 sm:grid-cols-4 dark:border-zinc-800">
+              <div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">Total Pemasukan</p>
+                <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+                  {formatRupiah(filteredRevenue)}
+                </p>
+                <p className="mt-1 font-mono text-[11px] text-zinc-500 tabular-nums dark:text-zinc-400">
+                  Tunai {formatRupiah(methodBreakdown.Tunai)} · QRIS {formatRupiah(methodBreakdown.QRIS)} · Transfer {formatRupiah(methodBreakdown.Transfer)}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">Jumlah Transaksi</p>
+                <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+                  {filteredTransactions.length}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">Sisa Piutang / DP</p>
+                <p className="mt-1 font-display text-2xl font-bold text-amber-600 tabular-nums dark:text-amber-400">
+                  {formatRupiah(filteredReceivable)}
+                </p>
+              </div>
+              <div className="flex items-center justify-between sm:justify-end">
+                <button
+                  type="button"
+                  disabled={transactions.length === 0}
+                  onClick={handleExportCsv}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-800 transition-colors hover:border-blue-600 hover:text-blue-600 disabled:opacity-50 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-200 dark:hover:border-blue-400"
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  <span>Unduh CSV</span>
+                </button>
+              </div>
             </div>
-            <div className="flex items-center justify-between sm:justify-end">
-              <button
-                type="button"
-                disabled={transactions.length === 0}
-                onClick={handleExportCsv}
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-800 transition-colors hover:border-blue-600 hover:text-blue-600 disabled:opacity-50 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-200 dark:hover:border-blue-400"
-              >
-                <Download className="h-4 w-4" aria-hidden="true" />
-                <span>Unduh CSV</span>
-              </button>
-            </div>
-          </div>
+          )}
 
           {filteredTransactions.length === 0 ? (
             <div className="rounded-2xl border border-zinc-200 bg-white px-6 py-14 text-center dark:border-zinc-800 dark:bg-[#111114]">
@@ -2316,7 +2425,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                 Belum ada transaksi pada periode ini
               </p>
               <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-                Catat dan simpan nota servis di menu Kasir untuk melihat riwayat dan rekap di sini.
+                Catat dan simpan transaksi di menu Kasir untuk melihat riwayat dan rekap di sini.
               </p>
             </div>
           ) : (
@@ -2398,14 +2507,16 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                         <span>{copiedKey === tx.id ? 'Tersalin' : 'Nota'}</span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteTx(tx.id)}
-                        aria-label={`Hapus transaksi ${tx.invoiceNo}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      {isStoreAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTx(tx.id)}
+                          aria-label={`Hapus transaksi ${tx.invoiceNo}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

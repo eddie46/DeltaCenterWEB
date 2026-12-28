@@ -34,9 +34,11 @@ import type {
   PurchaseOrder,
   SavedTransaction,
   StockItem,
+  StoreBusinessType,
   StorePlanType,
   UserRole,
 } from '../types/pos';
+import { getBusinessPreset, normalizeBusinessType } from './businessPresets';
 
 export const SUPER_ADMIN_EMAIL = 'edie.pwo@gmail.com';
 export const SUPER_ADMIN_STORE_ID = 'platform';
@@ -228,6 +230,7 @@ function mapStoreDoc(id: string, s: Record<string, unknown>, fallbackName = ''):
     receiptFooter: String(
       s.receiptFooter ?? 'Terima kasih telah mempercayakan servis di toko kami.'
     ),
+    businessType: normalizeBusinessType(s.businessType),
     planType,
     expiresAt: toIsoString(s.expiresAt),
     adminNote: typeof s.adminNote === 'string' ? s.adminNote : '',
@@ -250,6 +253,7 @@ export interface DbStore {
   address: string;
   defaultWarranty: string;
   receiptFooter: string;
+  businessType?: StoreBusinessType;
   planType?: StorePlanType | null;
   expiresAt?: string | null;
   adminNote?: string;
@@ -523,11 +527,14 @@ export async function registerNewStore(params: {
   user: User;
   storeName: string;
   whatsapp: string;
+  businessType?: StoreBusinessType;
 }): Promise<ResolvedAccountState> {
   const { user } = params;
   const email = (user.email ?? '').trim().toLowerCase();
   const cleanName = clampStr(params.storeName.trim(), 80);
   const cleanWa = clampStr(params.whatsapp.trim(), 24);
+  const businessType = normalizeBusinessType(params.businessType);
+  const preset = getBusinessPreset(businessType);
   const displayName = clampStr(user.displayName || cleanName, 80);
   const storeId = sanitizeDocId(`store_${Date.now()}_${user.uid.slice(0, 6)}`);
 
@@ -540,11 +547,12 @@ export async function registerNewStore(params: {
     ownerUid: user.uid,
     ownerEmail: email,
     status: initialStatus,
-    tagline: 'Servis HP, Laptop & Elektronik',
+    businessType,
+    tagline: preset.defaultTagline,
     phone: cleanWa,
     address: '',
-    defaultWarranty: '30 Hari',
-    receiptFooter: `Terima kasih telah mempercayakan servis di ${cleanName}.`,
+    defaultWarranty: preset.defaultWarranty,
+    receiptFooter: clampStr(preset.defaultReceiptFooter(cleanName), 240),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -668,6 +676,21 @@ export async function updateStoreAdminNoteBySuperAdmin(
   try {
     await updateDoc(doc(db, 'stores', storeId), {
       adminNote: clampStr(adminNote.trim(), 240),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateStoreBusinessTypeBySuperAdmin(
+  storeId: string,
+  businessType: StoreBusinessType
+): Promise<void> {
+  const path = `stores/${storeId}`;
+  try {
+    await updateDoc(doc(db, 'stores', storeId), {
+      businessType,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

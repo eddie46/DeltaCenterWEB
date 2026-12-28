@@ -1,4 +1,13 @@
-export type DeviceKind = 'HP' | 'Laptop' | 'Elektronik Lainnya';
+export type StoreBusinessType = 'service' | 'fnb' | 'retail';
+
+export type DeviceKind =
+  | 'HP'
+  | 'Laptop'
+  | 'Elektronik Lainnya'
+  | 'Dine-in'
+  | 'Takeaway'
+  | 'Delivery'
+  | 'Penjualan Langsung';
 export type PaymentMethod = 'Tunai' | 'QRIS' | 'Transfer';
 export type PaymentStatus = 'Lunas' | 'DP';
 
@@ -6,6 +15,9 @@ export type RepairStatus =
   | 'Antri Cek'
   | 'Sedang Dikerjakan'
   | 'Menunggu Sparepart'
+  | 'Menunggu Diproses'
+  | 'Sedang Disiapkan'
+  | 'Siap Saji'
   | 'Selesai'
   | 'Sudah Diambil';
 
@@ -13,7 +25,15 @@ export type StockCategory =
   | 'Sparepart HP'
   | 'Sparepart Laptop'
   | 'Aksesoris'
-  | 'Elektronik & Lainnya';
+  | 'Elektronik & Lainnya'
+  | 'Makanan'
+  | 'Minuman'
+  | 'Snack & Dessert'
+  | 'Paket / Combo'
+  | 'Produk Utama'
+  | 'Kebutuhan Harian'
+  | 'Perlengkapan'
+  | 'Lainnya';
 
 export interface StockItem {
   id: string;

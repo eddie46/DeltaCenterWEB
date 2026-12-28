@@ -97,7 +97,7 @@ service cloud.firestore {
 
     function isValidStore(data) {
       return data.keys().hasAll(['name', 'ownerUid', 'ownerEmail', 'status', 'tagline', 'phone', 'address', 'defaultWarranty', 'receiptFooter', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'ownerUid', 'ownerEmail', 'status', 'tagline', 'phone', 'address', 'defaultWarranty', 'receiptFooter', 'planType', 'expiresAt', 'adminNote', 'sheetId', 'sheetTitle', 'sheetUrl', 'sheetLastSyncedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'ownerUid', 'ownerEmail', 'status', 'tagline', 'phone', 'address', 'defaultWarranty', 'receiptFooter', 'businessType', 'planType', 'expiresAt', 'adminNote', 'sheetId', 'sheetTitle', 'sheetUrl', 'sheetLastSyncedAt', 'createdAt', 'updatedAt'])
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
         && isValidId(data.ownerUid)
         && data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 160
@@ -107,6 +107,7 @@ service cloud.firestore {
         && data.address is string && data.address.size() <= 240
         && data.defaultWarranty is string && data.defaultWarranty.size() <= 40
         && data.receiptFooter is string && data.receiptFooter.size() <= 240
+        && (!('businessType' in data) || data.businessType in ['service', 'fnb', 'retail'])
         && (!('planType' in data) || data.planType in ['7_days', '1_month', '3_months', '6_months', '12_months', 'unlimited'])
         && (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp)
         && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 240))
@@ -366,7 +367,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'planType', 'expiresAt', 'adminNote', 'name', 'phone', 'updatedAt'])) ||
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'businessType', 'planType', 'expiresAt', 'adminNote', 'name', 'phone', 'updatedAt'])) ||
           (isActiveStoreAdmin(storeId)
             && incoming().status == existing().status
             && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tagline', 'phone', 'address', 'defaultWarranty', 'receiptFooter', 'sheetId', 'sheetTitle', 'sheetUrl', 'sheetLastSyncedAt', 'updatedAt']))

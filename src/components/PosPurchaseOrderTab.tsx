@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   Ban,
@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { trackEvent } from '../lib/analytics';
+import { getBusinessPreset } from '../lib/businessPresets';
 import type {
   PosShopSettings,
   PurchaseOrder,
@@ -24,12 +25,14 @@ import type {
   PurchaseOrderStatus,
   StockCategory,
   StockItem,
+  StoreBusinessType,
 } from '../types/pos';
 
 interface PosPurchaseOrderTabProps {
   orders: PurchaseOrder[];
   stockItems: StockItem[];
   shopSettings: PosShopSettings;
+  businessType?: StoreBusinessType;
   onOrdersChange: (updater: (prev: PurchaseOrder[]) => PurchaseOrder[]) => void;
   onReceiveOrderItems: (params: {
     orderId: string;
@@ -37,13 +40,6 @@ interface PosPurchaseOrderTabProps {
     addMissingToStock: boolean;
   }) => void;
 }
-
-const STOCK_CATEGORIES: StockCategory[] = [
-  'Sparepart HP',
-  'Sparepart Laptop',
-  'Aksesoris',
-  'Elektronik & Lainnya',
-];
 
 const PO_STATUS_FILTERS: Array<'Semua' | PurchaseOrderStatus> = [
   'Semua',
@@ -90,9 +86,11 @@ export function PosPurchaseOrderTab({
   orders,
   stockItems,
   shopSettings,
+  businessType = 'service',
   onOrdersChange,
   onReceiveOrderItems,
 }: PosPurchaseOrderTabProps) {
+  const preset = getBusinessPreset(businessType);
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'Semua' | PurchaseOrderStatus>('Semua');
@@ -109,10 +107,14 @@ export function PosPurchaseOrderTab({
   // Item builder inputs
   const [selectedStockId, setSelectedStockId] = useState('');
   const [itemName, setItemName] = useState('');
-  const [itemCategory, setItemCategory] = useState<StockCategory>('Sparepart HP');
+  const [itemCategory, setItemCategory] = useState<StockCategory>(preset.stockDefaultCategory);
   const [itemQty, setItemQty] = useState('1');
   const [itemCost, setItemCost] = useState('');
   const [itemError, setItemError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setItemCategory(preset.stockDefaultCategory);
+  }, [preset.stockDefaultCategory]);
 
   // Feedback & modal-free inline receive state
   const [formError, setFormError] = useState<string | null>(null);
@@ -148,7 +150,7 @@ export function PosPurchaseOrderTab({
     setDraftItems([]);
     setSelectedStockId('');
     setItemName('');
-    setItemCategory('Sparepart HP');
+    setItemCategory(preset.stockDefaultCategory);
     setItemQty('1');
     setItemCost('');
     setItemError(null);
@@ -650,7 +652,7 @@ export function PosPurchaseOrderTab({
                     disabled={Boolean(selectedStockId)}
                     className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-2 text-xs text-zinc-900 disabled:opacity-60 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
                   >
-                    {STOCK_CATEGORIES.map((cat) => (
+                    {preset.stockCategories.map((cat) => (
                       <option key={cat} value={cat}>
                         {cat}
                       </option>

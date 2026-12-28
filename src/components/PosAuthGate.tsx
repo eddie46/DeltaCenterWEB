@@ -4,12 +4,15 @@ import {
   Ban,
   CalendarX2,
   Clock,
+  Coffee,
   Loader2,
   LogOut,
   Phone,
   RefreshCw,
   ShieldCheck,
+  ShoppingBag,
   Store,
+  Wrench,
 } from 'lucide-react';
 import {
   registerNewStore,
@@ -17,6 +20,11 @@ import {
   signOutPos,
   type ResolvedAccountState,
 } from '../lib/firebaseDb';
+import {
+  STORE_BUSINESS_OPTIONS,
+  getBusinessPreset,
+} from '../lib/businessPresets';
+import type { StoreBusinessType } from '../types/pos';
 
 interface PosAuthGateProps {
   accountState: ResolvedAccountState;
@@ -35,6 +43,7 @@ export function PosAuthGate({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [storeName, setStoreName] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
+  const [businessType, setBusinessType] = useState<StoreBusinessType>('service');
 
   const handleGoogleLogin = async () => {
     setErrorMessage(null);
@@ -86,6 +95,7 @@ export function PosAuthGate({
         user: accountState.user,
         storeName: cleanName,
         whatsapp: cleanWa,
+        businessType,
       });
       onAccountUpdated(next);
     } catch (err: unknown) {
@@ -142,10 +152,10 @@ export function PosAuthGate({
             </div>
 
             <h1 className="mt-5 font-display text-2xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50">
-              Masuk ke POS Teknisi
+              Masuk ke Portal POS
             </h1>
             <p className="mt-1.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-              Cukup satu klik dengan akun Google Anda. Data transaksi, servis, stok, dan PO setiap toko tersimpan di <strong>Google Sheets milik toko sendiri</strong>.
+              Cukup satu klik dengan akun Google Anda. Tampilan POS otomatis menyesuaikan jenis usaha (Service, Restoran/Cafe, atau Retail) dan tersimpan di <strong>Google Sheets milik toko sendiri</strong>.
             </p>
 
             <button
@@ -209,11 +219,60 @@ export function PosAuthGate({
             </div>
 
             <div>
+              <p className="mb-1.5 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                Jenis Usaha
+              </p>
+              <div className="grid grid-cols-1 gap-2">
+                {STORE_BUSINESS_OPTIONS.map((opt) => {
+                  const selected = businessType === opt.value;
+                  const Icon =
+                    opt.value === 'fnb'
+                      ? Coffee
+                      : opt.value === 'retail'
+                        ? ShoppingBag
+                        : Wrench;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => setBusinessType(opt.value)}
+                      aria-pressed={selected}
+                      className={`flex items-start gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+                        selected
+                          ? 'border-blue-600 bg-blue-50/70 dark:border-blue-500 dark:bg-blue-950/30'
+                          : 'border-zinc-200 bg-[#FAFAFA] hover:border-zinc-300 dark:border-zinc-800 dark:bg-[#09090B] dark:hover:border-zinc-700'
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                          selected
+                            ? 'border-blue-200 bg-white text-blue-600 dark:border-blue-800 dark:bg-zinc-900 dark:text-blue-400'
+                            : 'border-zinc-200 bg-white text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-xs font-semibold text-zinc-950 dark:text-zinc-50">
+                          {opt.label}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] leading-snug text-zinc-500 dark:text-zinc-400">
+                          {opt.description}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
               <label
                 htmlFor="onboard-store-name"
                 className="mb-1.5 block text-xs font-semibold text-zinc-700 dark:text-zinc-300"
               >
-                Nama Toko / Konter
+                Nama Usaha / Toko
               </label>
               <div className="relative">
                 <Store
@@ -226,7 +285,7 @@ export function PosAuthGate({
                   value={storeName}
                   onChange={(e) => setStoreName(e.target.value)}
                   disabled={isBusy}
-                  placeholder="Contoh: Berkah Cell Purwokerto"
+                  placeholder={getBusinessPreset(businessType).storeNamePlaceholder}
                   className="min-h-11 w-full rounded-xl border border-zinc-200 bg-[#FAFAFA] py-2.5 pr-3.5 pl-10 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
                 />
               </div>

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
   Check,
@@ -10,44 +10,32 @@ import {
   Trash2,
 } from 'lucide-react';
 import { trackEvent } from '../lib/analytics';
+import { getBusinessPreset } from '../lib/businessPresets';
 import type {
   DeviceKind as IntakeDeviceKind,
   IntakeRecord,
   RepairStatus,
+  StoreBusinessType,
 } from '../types/pos';
 
 export type { IntakeDeviceKind, IntakeRecord, RepairStatus };
 
 interface PosIntakeTabProps {
   records: IntakeRecord[];
+  businessType?: StoreBusinessType;
+  shopName?: string;
+  canDelete?: boolean;
   onRecordsChange: (updater: (prev: IntakeRecord[]) => IntakeRecord[]) => void;
   onSendToCashier: (record: IntakeRecord) => void;
 }
 
-const ACCESSORY_OPTIONS = [
-  'Unit Saja',
-  'Charger / Adaptor',
-  'Kabel Data',
-  'Kartu SIM / MicroSD',
-  'Tas / Sarung Laptop',
-  'Dus / Kotak',
-] as const;
-
-const STATUS_OPTIONS: RepairStatus[] = [
-  'Antri Cek',
-  'Sedang Dikerjakan',
-  'Menunggu Sparepart',
-  'Selesai',
-  'Sudah Diambil',
-];
-
-function generateTicketNo(): string {
+function generateTicketNo(prefix: string): string {
   const now = new Date();
   const y = now.getFullYear().toString().slice(-2);
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   const seq = String(Math.floor(100 + Math.random() * 900));
-  return `DC-IN-${y}${m}${d}-${seq}`;
+  return `${prefix}-${y}${m}${d}-${seq}`;
 }
 
 function formatRupiah(amount: number): string {
@@ -60,46 +48,83 @@ function formatRupiah(amount: number): string {
 
 export function PosIntakeTab({
   records,
+  businessType = 'service',
+  shopName = 'Delta Center',
+  canDelete = true,
   onRecordsChange,
   onSendToCashier,
 }: PosIntakeTabProps) {
+  const preset = getBusinessPreset(businessType);
+  const defaultKind = preset.kindOptions[0];
+  const defaultTag = preset.tagOptions[0];
+  const initialStatus = preset.statusOptions[0];
+
   const [statusFilter, setStatusFilter] = useState<'Semua' | RepairStatus>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Form state
-  const [ticketNo, setTicketNo] = useState<string>(generateTicketNo);
+  const [ticketNo, setTicketNo] = useState<string>(() =>
+    generateTicketNo(preset.ticketPrefix)
+  );
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
-  const [deviceKind, setDeviceKind] = useState<IntakeDeviceKind>('HP');
+  const [deviceKind, setDeviceKind] = useState<IntakeDeviceKind>(defaultKind);
   const [deviceModel, setDeviceModel] = useState('');
   const [serialOrImei, setSerialOrImei] = useState('');
   const [complaint, setComplaint] = useState('');
   const [physicalCondition, setPhysicalCondition] = useState('');
-  const [accessories, setAccessories] = useState<string[]>(['Unit Saja']);
+  const [accessories, setAccessories] = useState<string[]>(defaultTag ? [defaultTag] : []);
   const [estimatedCost, setEstimatedCost] = useState('');
   const [deposit, setDeposit] = useState('0');
-  const [estimatedDone, setEstimatedDone] = useState('1–2 Hari Kerja');
+  const [estimatedDone, setEstimatedDone] = useState(preset.estimateDoneDefault);
   const [formError, setFormError] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  useEffect(() => {
+    setStatusFilter('Semua');
+    setTicketNo(generateTicketNo(preset.ticketPrefix));
+    setDeviceKind(preset.kindOptions[0]);
+    setAccessories(preset.tagOptions[0] ? [preset.tagOptions[0]] : []);
+    setEstimatedDone(preset.estimateDoneDefault);
+  }, [
+    businessType,
+    preset.ticketPrefix,
+    preset.kindOptions,
+    preset.tagOptions,
+    preset.estimateDoneDefault,
+  ]);
+
   const toggleAccessory = (label: string) => {
     setAccessories((prev) => {
-      if (label === 'Unit Saja') {
+      if (businessType === 'service' && label === 'Unit Saja') {
         return prev.includes('Unit Saja') ? [] : ['Unit Saja'];
       }
-      const withoutUnitOnly = prev.filter((item) => item !== 'Unit Saja');
-      if (withoutUnitOnly.includes(label)) {
-        return withoutUnitOnly.filter((item) => item !== label);
+      if (businessType === 'fnb' && label === 'Normal') {
+        return prev.includes('Normal') ? [] : ['Normal'];
       }
-      return [...withoutUnitOnly, label];
+      const exclusiveFirst =
+        businessType === 'service'
+          ? 'Unit Saja'
+          : businessType === 'fnb'
+            ? 'Normal'
+            : null;
+      const cleaned = exclusiveFirst
+        ? prev.filter((item) => item !== exclusiveFirst)
+        : prev;
+      if (cleaned.includes(label)) {
+        return cleaned.filter((item) => item !== label);
+      }
+      return [...cleaned, label];
     });
   };
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!customerName.trim() || !deviceModel.trim() || !complaint.trim()) {
-      setFormError('Lengkapi nama pelanggan, tipe perangkat, dan keluhan kerusakan.');
+      setFormError(
+        `Lengkapi nama pelanggan, ${preset.modelLabel.toLowerCase()}, dan ${preset.detailLabel.toLowerCase()}.`
+      );
       return;
     }
 
@@ -115,29 +140,32 @@ export function PosIntakeTab({
       customerPhone: customerPhone.trim(),
       deviceKind,
       deviceModel: deviceModel.trim(),
-      serialOrImei: serialOrImei.trim() || '-',
+      serialOrImei: preset.showSerialField ? serialOrImei.trim() || '-' : '-',
       complaint: complaint.trim(),
-      physicalCondition: physicalCondition.trim() || 'Normal / sesuai pengecekan awal',
-      accessories: accessories.length > 0 ? accessories : ['Unit Saja'],
+      physicalCondition:
+        physicalCondition.trim() ||
+        (businessType === 'fnb' ? '-' : 'Normal / sesuai pengecekan awal'),
+      accessories:
+        accessories.length > 0 ? accessories : defaultTag ? [defaultTag] : [],
       estimatedCost: parsedEst,
       deposit: parsedDp,
-      estimatedDone: estimatedDone.trim() || 'Menyesuaikan hasil cek',
-      status: 'Antri Cek',
+      estimatedDone: estimatedDone.trim() || preset.estimateDoneDefault,
+      status: initialStatus,
     };
 
     onRecordsChange((prev) => [newRecord, ...prev]);
-    setSavedBanner(`Tanda terima ${newRecord.ticketNo} berhasil dicatat.`);
-    trackEvent('outbound_click', `Penerimaan Barang ${newRecord.ticketNo}`);
+    setSavedBanner(`${preset.ticketLabel} ${newRecord.ticketNo} berhasil dicatat.`);
+    trackEvent('outbound_click', `${preset.intakeTabLabel} ${newRecord.ticketNo}`);
 
     // Reset form for next customer
-    setTicketNo(generateTicketNo());
+    setTicketNo(generateTicketNo(preset.ticketPrefix));
     setCustomerName('');
     setCustomerPhone('');
     setDeviceModel('');
     setSerialOrImei('');
     setComplaint('');
     setPhysicalCondition('');
-    setAccessories(['Unit Saja']);
+    setAccessories(defaultTag ? [defaultTag] : []);
     setEstimatedCost('');
     setDeposit('0');
     setTimeout(() => setSavedBanner(null), 4000);
@@ -150,6 +178,7 @@ export function PosIntakeTab({
   };
 
   const deleteRecord = (id: string) => {
+    if (!canDelete) return;
     onRecordsChange((prev) => prev.filter((rec) => rec.id !== id));
   };
 
@@ -160,20 +189,26 @@ export function PosIntakeTab({
     }).format(new Date(rec.receivedAt));
 
     return [
-      'DELTA CENTER — TANDA TERIMA BARANG SERVIS',
-      `No. Servis : ${rec.ticketNo}`,
-      `Tgl Masuk  : ${dateStr}`,
+      `${shopName.toUpperCase()} — ${preset.slipTitle}`,
+      `${preset.ticketLabel}: ${rec.ticketNo}`,
+      `Tanggal    : ${dateStr}`,
       `Pelanggan  : ${rec.customerName}${rec.customerPhone ? ` (${rec.customerPhone})` : ''}`,
-      `Perangkat  : ${rec.deviceKind} — ${rec.deviceModel}`,
-      `IMEI / SN  : ${rec.serialOrImei}`,
-      `Keluhan    : ${rec.complaint}`,
-      `Kondisi    : ${rec.physicalCondition}`,
-      `Kelengkapan: ${rec.accessories.join(', ')}`,
-      `Estimasi   : ${rec.estimatedCost > 0 ? formatRupiah(rec.estimatedCost) : 'Menunggu diagnosa'} (${rec.estimatedDone})`,
+      `${preset.kindLabel}: ${rec.deviceKind} — ${rec.deviceModel}`,
+      ...(preset.showSerialField && rec.serialOrImei !== '-'
+        ? [`${preset.serialLabel}: ${rec.serialOrImei}`]
+        : []),
+      `${preset.detailLabel}: ${rec.complaint}`,
+      ...(preset.showConditionField && rec.physicalCondition !== '-'
+        ? [`${preset.conditionLabel}: ${rec.physicalCondition}`]
+        : []),
+      ...(rec.accessories.length > 0
+        ? [`${preset.tagsLabel}: ${rec.accessories.join(', ')}`]
+        : []),
+      `Estimasi   : ${rec.estimatedCost > 0 ? formatRupiah(rec.estimatedCost) : 'Menyesuaikan'} (${rec.estimatedDone})`,
       ...(rec.deposit > 0 ? [`DP Masuk   : ${formatRupiah(rec.deposit)}`] : []),
       `Status     : ${rec.status}`,
       '------------------------------------',
-      'Harap simpan tanda terima ini saat pengambilan unit di Delta Center.',
+      preset.slipFooter,
     ].join('\n');
   };
 
@@ -202,9 +237,9 @@ export function PosIntakeTab({
   }, [records, statusFilter, searchQuery]);
 
   const activeCount = records.filter(
-    (r) => r.status !== 'Sudah Diambil'
+    (r) => !preset.completedStatuses.includes(r.status)
   ).length;
-  const readyCount = records.filter((r) => r.status === 'Selesai').length;
+  const readyCount = records.filter((r) => r.status === preset.readyStatus).length;
 
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
@@ -217,7 +252,7 @@ export function PosIntakeTab({
           <div className="flex items-center justify-between border-b border-zinc-200 pb-4 dark:border-zinc-800">
             <div>
               <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-                Form Penerimaan Barang
+                {preset.formTitle}
               </h2>
               <p className="font-mono text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
                 {ticketNo}
@@ -267,7 +302,7 @@ export function PosIntakeTab({
                 htmlFor="intake-kind"
                 className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
               >
-                Jenis Perangkat
+                {preset.kindLabel}
               </label>
               <select
                 id="intake-kind"
@@ -275,9 +310,11 @@ export function PosIntakeTab({
                 onChange={(e) => setDeviceKind(e.target.value as IntakeDeviceKind)}
                 className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
               >
-                <option value="HP">HP / Smartphone</option>
-                <option value="Laptop">Laptop / Notebook</option>
-                <option value="Elektronik Lainnya">Elektronik Lainnya</option>
+                {preset.kindOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -285,78 +322,88 @@ export function PosIntakeTab({
                 htmlFor="intake-model"
                 className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
               >
-                Merek & Tipe / Model *
+                {preset.modelLabel} *
               </label>
               <input
                 id="intake-model"
                 type="text"
                 value={deviceModel}
                 onChange={(e) => setDeviceModel(e.target.value)}
-                placeholder="iPhone 13 / ThinkPad T14"
+                placeholder={preset.modelPlaceholder}
                 className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="intake-sn"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                IMEI / Serial Number
-              </label>
-              <input
-                id="intake-sn"
-                type="text"
-                value={serialOrImei}
-                onChange={(e) => setSerialOrImei(e.target.value)}
-                placeholder="Opsional"
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
+          {(preset.showSerialField || preset.showConditionField) && (
+            <div
+              className={`grid grid-cols-1 gap-3 ${
+                preset.showSerialField && preset.showConditionField ? 'sm:grid-cols-2' : ''
+              }`}
+            >
+              {preset.showSerialField && (
+                <div>
+                  <label
+                    htmlFor="intake-sn"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    {preset.serialLabel}
+                  </label>
+                  <input
+                    id="intake-sn"
+                    type="text"
+                    value={serialOrImei}
+                    onChange={(e) => setSerialOrImei(e.target.value)}
+                    placeholder={preset.serialPlaceholder}
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                </div>
+              )}
+              {preset.showConditionField && (
+                <div>
+                  <label
+                    htmlFor="intake-condition"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    {preset.conditionLabel}
+                  </label>
+                  <input
+                    id="intake-condition"
+                    type="text"
+                    value={physicalCondition}
+                    onChange={(e) => setPhysicalCondition(e.target.value)}
+                    placeholder={preset.conditionPlaceholder}
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                </div>
+              )}
             </div>
-            <div>
-              <label
-                htmlFor="intake-condition"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                Kondisi Fisik Masuk
-              </label>
-              <input
-                id="intake-condition"
-                type="text"
-                value={physicalCondition}
-                onChange={(e) => setPhysicalCondition(e.target.value)}
-                placeholder="Layar retak / mati total"
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </div>
-          </div>
+          )}
 
           <div>
             <label
               htmlFor="intake-complaint"
               className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
             >
-              Keluhan / Kerusakan *
+              {preset.detailLabel} *
             </label>
             <textarea
               id="intake-complaint"
               rows={2}
               value={complaint}
               onChange={(e) => setComplaint(e.target.value)}
-              placeholder="Jelaskan keluhan pelanggan saat barang diterima..."
+              placeholder={preset.detailPlaceholder}
               className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
             />
           </div>
 
-          {/* Kelengkapan Barang */}
+          {/* Tag / Kelengkapan / Opsi Penyajian */}
           <div>
             <span className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
-              Kelengkapan Ditinggal
+              {preset.tagsLabel}
             </span>
             <div className="mt-2 grid grid-cols-2 gap-1.5">
-              {ACCESSORY_OPTIONS.map((item) => {
+              {preset.tagOptions.map((item) => {
                 const selected = accessories.includes(item);
                 return (
                   <button
@@ -384,7 +431,7 @@ export function PosIntakeTab({
                 htmlFor="intake-est-cost"
                 className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
               >
-                Estimasi Biaya (Rp)
+                {preset.estimateCostLabel}
               </label>
               <input
                 id="intake-est-cost"
@@ -418,14 +465,14 @@ export function PosIntakeTab({
                 htmlFor="intake-est-time"
                 className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
               >
-                Estimasi Selesai
+                {preset.estimateDoneLabel}
               </label>
               <input
                 id="intake-est-time"
                 type="text"
                 value={estimatedDone}
                 onChange={(e) => setEstimatedDone(e.target.value)}
-                placeholder="1–2 Hari"
+                placeholder={preset.estimateDoneDefault}
                 className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
               />
             </div>
@@ -446,7 +493,7 @@ export function PosIntakeTab({
             className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
           >
             <PackagePlus className="h-4 w-4" aria-hidden="true" />
-            <span>Simpan Tanda Terima Barang</span>
+            <span>{preset.submitLabel}</span>
           </button>
         </form>
       </div>
@@ -456,7 +503,9 @@ export function PosIntakeTab({
         {/* Quiet Summary Bar */}
         <div className="grid grid-cols-3 gap-4 border-y border-zinc-200 py-4 text-xs dark:border-zinc-800">
           <div>
-            <p className="text-zinc-500 dark:text-zinc-400">Total Unit Masuk</p>
+            <p className="text-zinc-500 dark:text-zinc-400">
+              {businessType === 'fnb' ? 'Total Pesanan' : 'Total Unit Masuk'}
+            </p>
             <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
               {records.length}
             </p>
@@ -468,7 +517,9 @@ export function PosIntakeTab({
             </p>
           </div>
           <div>
-            <p className="text-zinc-500 dark:text-zinc-400">Siap Diambil</p>
+            <p className="text-zinc-500 dark:text-zinc-400">
+              {businessType === 'fnb' ? 'Siap Saji' : 'Siap Diambil'}
+            </p>
             <p className="mt-1 font-display text-2xl font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
               {readyCount}
             </p>
@@ -490,7 +541,11 @@ export function PosIntakeTab({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari no. tanda terima, nama pelanggan, atau tipe HP/Laptop..."
+              placeholder={
+                businessType === 'fnb'
+                  ? 'Cari no. pesanan, nama tamu, meja, atau menu...'
+                  : 'Cari no. tanda terima, nama pelanggan, atau tipe HP/Laptop...'
+              }
               className="min-h-10 w-full rounded-xl border border-zinc-200 bg-white pl-10 pr-4 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
             />
           </div>
@@ -500,7 +555,7 @@ export function PosIntakeTab({
             aria-label="Filter status pengerjaan"
             className="flex flex-wrap items-center gap-1.5"
           >
-            {(['Semua', ...STATUS_OPTIONS] as const).map((status) => {
+            {(['Semua', ...preset.statusOptions] as const).map((status) => {
               const active = statusFilter === status;
               return (
                 <button
@@ -525,10 +580,14 @@ export function PosIntakeTab({
         {filteredRecords.length === 0 ? (
           <div className="rounded-2xl border border-zinc-200 bg-white px-6 py-14 text-center dark:border-zinc-800 dark:bg-[#111114]">
             <p className="font-display text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-              Belum ada barang servis masuk
+              {businessType === 'fnb'
+                ? 'Belum ada pesanan masuk'
+                : 'Belum ada barang servis masuk'}
             </p>
             <p className="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400">
-              Isi form penerimaan barang di sebelah kiri untuk membuat tanda terima servis pelanggan.
+              {businessType === 'fnb'
+                ? 'Isi form pesanan di sebelah kiri untuk mencatat pesanan meja atau takeaway.'
+                : 'Isi form penerimaan barang di sebelah kiri untuk membuat tanda terima servis pelanggan.'}
             </p>
           </div>
         ) : (
@@ -572,7 +631,7 @@ export function PosIntakeTab({
                       onChange={(e) => updateStatus(rec.id, e.target.value as RepairStatus)}
                       className="no-print min-h-8 rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-1 text-xs font-semibold text-zinc-800 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
                     >
-                      {STATUS_OPTIONS.map((st) => (
+                      {preset.statusOptions.map((st) => (
                         <option key={st} value={st}>
                           {st}
                         </option>
@@ -581,17 +640,23 @@ export function PosIntakeTab({
                   </div>
 
                   <p className="text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
-                    <span className="font-semibold text-zinc-900 dark:text-zinc-100">Keluhan:</span>{' '}
+                    <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                      {preset.detailLabel}:
+                    </span>{' '}
                     {rec.complaint}
                   </p>
 
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Kelengkapan: {rec.accessories.join(', ')}
-                    <span className="mx-2" aria-hidden="true">
-                      ·
-                    </span>
-                    Kondisi: {rec.physicalCondition}
-                    {rec.serialOrImei !== '-' && (
+                    {preset.tagsLabel}: {rec.accessories.join(', ')}
+                    {preset.showConditionField && rec.physicalCondition !== '-' && (
+                      <>
+                        <span className="mx-2" aria-hidden="true">
+                          ·
+                        </span>
+                        {preset.conditionLabel}: {rec.physicalCondition}
+                      </>
+                    )}
+                    {preset.showSerialField && rec.serialOrImei !== '-' && (
                       <>
                         <span className="mx-2" aria-hidden="true">
                           ·
@@ -618,7 +683,7 @@ export function PosIntakeTab({
                         onClick={() => onSendToCashier(rec)}
                         className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white transition-colors hover:bg-blue-700 whitespace-nowrap"
                       >
-                        <span>Proses ke Kasir</span>
+                        <span>{preset.sendToCashierLabel}</span>
                         <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
 
@@ -632,7 +697,13 @@ export function PosIntakeTab({
                         ) : (
                           <Copy className="h-3.5 w-3.5" />
                         )}
-                        <span>{copiedId === rec.id ? 'Tersalin' : 'Tanda Terima'}</span>
+                        <span>
+                          {copiedId === rec.id
+                            ? 'Tersalin'
+                            : businessType === 'fnb'
+                              ? 'Tiket Dapur'
+                              : 'Tanda Terima'}
+                        </span>
                       </button>
 
                       <button
@@ -644,14 +715,16 @@ export function PosIntakeTab({
                         <Printer className="h-3.5 w-3.5" />
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => deleteRecord(rec.id)}
-                        aria-label={`Hapus tanda terima ${rec.ticketNo}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => deleteRecord(rec.id)}
+                          aria-label={`Hapus tanda terima ${rec.ticketNo}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </article>

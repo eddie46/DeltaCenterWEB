@@ -10,10 +10,12 @@ import {
   Store,
 } from 'lucide-react';
 import { formatPlanLabel } from '../lib/firebaseDb';
+import { getBusinessPreset } from '../lib/businessPresets';
 import type {
   LinkedSpreadsheet,
   PosActiveUser,
   PosShopSettings,
+  StoreBusinessType,
   StorePlanType,
 } from '../types/pos';
 import { PosSheetsBar } from './PosSheetsBar';
@@ -22,6 +24,7 @@ import { PosSuperAdminStoresCard } from './PosSuperAdminStoresCard';
 
 interface PosSettingsTabProps {
   user: PosActiveUser;
+  businessType?: StoreBusinessType;
   storeOwnerUid?: string | null;
   storePlanType?: StorePlanType | null;
   storeExpiresAt?: string | null;
@@ -51,6 +54,7 @@ const WARRANTY_OPTIONS = ['Tanpa Garansi', '7 Hari', '30 Hari', '90 Hari'] as co
 
 export function PosSettingsTab({
   user,
+  businessType = 'service',
   storeOwnerUid,
   storePlanType,
   storeExpiresAt,
@@ -84,6 +88,7 @@ export function PosSettingsTab({
 
   const isSuperAdmin = user.role === 'super_admin';
   const isStoreAdmin = user.role === 'admin_toko';
+  const preset = getBusinessPreset(businessType);
 
   const expiryText =
     storePlanType === 'unlimited'
@@ -123,14 +128,14 @@ export function PosSettingsTab({
                 ? 'Panel Super Admin — Pendaftar Toko & Tempo'
                 : isStoreAdmin
                   ? 'Google Sheets Toko & Kelola Karyawan'
-                  : 'Google Sheets Toko & Akun Karyawan'}
+                  : 'Akun Karyawan & Sinkronisasi Toko'}
             </h2>
             <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
               {isSuperAdmin
                 ? 'Firebase hanya menyimpan daftar toko, tempo masa aktif, dan status persetujuan. Data transaksi tiap toko tersimpan di Google Sheets masing-masing toko.'
                 : isStoreAdmin
-                  ? 'Hubungkan Google Sheets milik Anda sendiri untuk menyimpan seluruh data Service, Kasir, Stok, PO, dan Riwayat toko.'
-                  : 'Gunakan Google Sheets yang sudah dibagikan oleh Admin Toko Anda untuk memuat dan menyimpan data POS bersama.'}
+                  ? `Hubungkan Google Sheets milik Anda sendiri untuk menyimpan seluruh data ${preset.showIntakeTab ? `${preset.intakeTabLabel}, ` : ''}Kasir, ${preset.stockTabLabel}, PO, dan Riwayat toko.`
+                  : `Akses terbatas untuk operasional harian (${preset.showIntakeTab ? `${preset.intakeTabLabel}, ` : ''}Kasir, lihat ${preset.stockTabLabel} & Riwayat). Pengaturan toko, PO, hapus data, dan cadangan dikelola pemilik toko.`}
             </p>
           </div>
 
@@ -222,15 +227,22 @@ export function PosSettingsTab({
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
           <form
             onSubmit={handleSubmit}
-            className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 lg:col-span-7 dark:border-zinc-800 dark:bg-[#111114]"
+            className={`space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114] ${
+              isStoreAdmin ? 'lg:col-span-7' : 'lg:col-span-12'
+            }`}
           >
             <div className="flex items-center justify-between border-b border-zinc-200 pb-4 dark:border-zinc-800">
               <div>
-                <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-                  Profil Toko &amp; Format Nota
-                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+                    Profil Toko &amp; Format Nota
+                  </h2>
+                  <span className="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                    {preset.label}
+                  </span>
+                </div>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  Muncul pada nota kasir dan tanda terima servis saat disalin atau dicetak.
+                  Muncul pada nota kasir{preset.showIntakeTab ? ` dan ${preset.intakeTabLabel.toLowerCase()}` : ''} saat disalin atau dicetak.
                 </p>
               </div>
               <Store className="h-5 w-5 text-zinc-400" aria-hidden="true" />
@@ -273,13 +285,17 @@ export function PosSettingsTab({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div
+              className={`grid grid-cols-1 gap-3 ${
+                preset.showWarrantyField ? 'sm:grid-cols-2' : ''
+              }`}
+            >
               <div>
                 <label
                   htmlFor="set-shop-tagline"
                   className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
                 >
-                  Tagline / Bidang Servis
+                  Tagline / Bidang Usaha
                 </label>
                 <input
                   id="set-shop-tagline"
@@ -291,29 +307,31 @@ export function PosSettingsTab({
                 />
               </div>
 
-              <div>
-                <label
-                  htmlFor="set-default-warranty"
-                  className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-                >
-                  Garansi Servis Default
-                </label>
-                <select
-                  id="set-default-warranty"
-                  value={draft.defaultWarranty}
-                  disabled={!isStoreAdmin}
-                  onChange={(e) =>
-                    setDraft({ ...draft, defaultWarranty: e.target.value })
-                  }
-                  className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-                >
-                  {WARRANTY_OPTIONS.map((w) => (
-                    <option key={w} value={w}>
-                      {w}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {preset.showWarrantyField && (
+                <div>
+                  <label
+                    htmlFor="set-default-warranty"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    Garansi Servis Default
+                  </label>
+                  <select
+                    id="set-default-warranty"
+                    value={draft.defaultWarranty}
+                    disabled={!isStoreAdmin}
+                    onChange={(e) =>
+                      setDraft({ ...draft, defaultWarranty: e.target.value })
+                    }
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                  >
+                    {WARRANTY_OPTIONS.map((w) => (
+                      <option key={w} value={w}>
+                        {w}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             <div>
@@ -358,17 +376,19 @@ export function PosSettingsTab({
               </p>
             )}
 
-            <button
-              type="submit"
-              disabled={!isStoreAdmin}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Save className="h-4 w-4" aria-hidden="true" />
-              <span>Simpan Pengaturan</span>
-            </button>
+            {isStoreAdmin && (
+              <button
+                type="submit"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
+              >
+                <Save className="h-4 w-4" aria-hidden="true" />
+                <span>Simpan Pengaturan</span>
+              </button>
+            )}
           </form>
 
-          {/* Cadangan Data Lokal */}
+          {/* Cadangan Data Lokal (Khusus Pemilik Toko) */}
+          {isStoreAdmin && (
           <div className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 lg:col-span-5 dark:border-zinc-800 dark:bg-[#111114]">
             <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
               Ringkasan &amp; Cadangan Data
@@ -378,16 +398,20 @@ export function PosSettingsTab({
             </p>
 
             <dl className="divide-y divide-zinc-200 border-y border-zinc-200 text-xs dark:divide-zinc-800 dark:border-zinc-800">
+              {preset.showIntakeTab && (
+                <div className="flex items-center justify-between py-3">
+                  <dt className="text-zinc-500 dark:text-zinc-400">
+                    Data {preset.intakeTabLabel}
+                  </dt>
+                  <dd className="font-mono font-semibold text-zinc-950 tabular-nums dark:text-zinc-50">
+                    {intakeCount} data
+                  </dd>
+                </div>
+              )}
               <div className="flex items-center justify-between py-3">
-                <dt className="text-zinc-500 dark:text-zinc-400">Data Penerimaan Service</dt>
+                <dt className="text-zinc-500 dark:text-zinc-400">{preset.stockTabLabel}</dt>
                 <dd className="font-mono font-semibold text-zinc-950 tabular-nums dark:text-zinc-50">
-                  {intakeCount} unit
-                </dd>
-              </div>
-              <div className="flex items-center justify-between py-3">
-                <dt className="text-zinc-500 dark:text-zinc-400">Jenis Barang Stok</dt>
-                <dd className="font-mono font-semibold text-zinc-950 tabular-nums dark:text-zinc-50">
-                  {stockCount} item
+                  {stockCount} {preset.stockItemUnitLabel}
                 </dd>
               </div>
               <div className="flex items-center justify-between py-3">
@@ -413,6 +437,7 @@ export function PosSettingsTab({
               <span>Unduh Cadangan Data (JSON)</span>
             </button>
           </div>
+          )}
         </div>
       )}
     </div>

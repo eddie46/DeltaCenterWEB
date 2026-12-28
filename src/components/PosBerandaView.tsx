@@ -7,12 +7,15 @@ import {
   LogOut,
   Receipt,
   Settings,
+  UtensilsCrossed,
   Wrench,
 } from 'lucide-react';
+import { getBusinessPreset } from '../lib/businessPresets';
 import type {
   LinkedSpreadsheet,
   PosActiveUser,
   PosShopSettings,
+  StoreBusinessType,
 } from '../types/pos';
 
 export type PosSection =
@@ -26,6 +29,7 @@ export type PosSection =
 
 interface PosBerandaViewProps {
   user: PosActiveUser;
+  businessType?: StoreBusinessType;
   shopSettings: PosShopSettings;
   linkedSheet: LinkedSpreadsheet | null;
   hasUnsyncedChanges: boolean;
@@ -53,6 +57,7 @@ function formatRupiah(amount: number): string {
 
 export function PosBerandaView({
   user,
+  businessType = 'service',
   shopSettings,
   linkedSheet,
   hasUnsyncedChanges,
@@ -69,35 +74,52 @@ export function PosBerandaView({
   onSelectSection,
   onLogout,
 }: PosBerandaViewProps) {
-  const menuCards: Array<{
+  const isEmployee = user.role === 'pengguna';
+  const preset = getBusinessPreset(businessType);
+  const IntakeIcon = businessType === 'fnb' ? UtensilsCrossed : Wrench;
+
+  const kasirSubtitle =
+    businessType === 'fnb'
+      ? 'Pesanan menu, meja & struk bayar'
+      : businessType === 'retail'
+        ? 'Transaksi penjualan & cetak struk'
+        : 'Transaksi servis, sparepart & nota';
+
+  const allMenuCards: Array<{
     id: Exclude<PosSection, 'beranda'>;
     label: string;
     subtitle: string;
     meta: string;
     icon: typeof Wrench;
   }> = [
-    {
-      id: 'service',
-      label: 'Service',
-      subtitle: 'Penerimaan barang & status perbaikan',
-      meta: `${activeServiceCount} aktif · ${readyServiceCount} siap diambil`,
-      icon: Wrench,
-    },
+    ...(preset.showIntakeTab
+      ? [
+          {
+            id: 'service' as const,
+            label: preset.intakeTabLabel,
+            subtitle: preset.intakeCardSubtitle,
+            meta: `${activeServiceCount} aktif · ${readyServiceCount} ${preset.intakeReadyLabel}`,
+            icon: IntakeIcon,
+          },
+        ]
+      : []),
     {
       id: 'kasir',
       label: 'Kasir',
-      subtitle: 'Transaksi servis, sparepart & nota',
+      subtitle: kasirSubtitle,
       meta: 'Buat nota baru',
       icon: Receipt,
     },
     {
       id: 'stok',
-      label: 'Stok',
-      subtitle: 'Sparepart HP, laptop & aksesoris',
+      label: preset.stockTabLabel,
+      subtitle: isEmployee
+        ? preset.stockCardSubtitleEmployee
+        : preset.stockCardSubtitle,
       meta:
         lowStockCount > 0
-          ? `${stockCount} item · ${lowStockCount} menipis`
-          : `${stockCount} item tersedia`,
+          ? `${stockCount} ${preset.stockItemUnitLabel} · ${lowStockCount} menipis`
+          : `${stockCount} ${preset.stockItemUnitLabel} tersedia`,
       icon: Boxes,
     },
     {
@@ -113,7 +135,9 @@ export function PosBerandaView({
     {
       id: 'riwayat',
       label: 'History / Rekap',
-      subtitle: 'Riwayat nota, omzet & pelunasan DP',
+      subtitle: isEmployee
+        ? 'Riwayat nota & pelunasan DP'
+        : 'Riwayat nota, omzet & pelunasan DP',
       meta: `${txCount} transaksi tercatat`,
       icon: History,
     },
@@ -125,7 +149,7 @@ export function PosBerandaView({
           ? 'Kelola toko terdaftar & tempo'
           : user.role === 'admin_toko'
             ? 'Google Sheets, karyawan & nota'
-            : 'Google Sheets & profil toko',
+            : 'Akun karyawan & info toko',
       meta:
         user.role === 'super_admin'
           ? 'Panel Super Admin'
@@ -133,10 +157,16 @@ export function PosBerandaView({
             ? hasUnsyncedChanges
               ? 'Ada perubahan belum disimpan'
               : 'Sheets terhubung'
-            : 'Hubungkan Google Sheets',
+            : isEmployee
+              ? 'Menunggu pemilik toko'
+              : 'Hubungkan Google Sheets',
       icon: Settings,
     },
   ];
+
+  const menuCards = isEmployee
+    ? allMenuCards.filter((item) => item.id !== 'po')
+    : allMenuCards;
 
   return (
     <div className="space-y-8">
@@ -177,7 +207,9 @@ export function PosBerandaView({
                   ? hasUnsyncedChanges
                     ? 'Simpan ke Sheets*'
                     : linkedSheet.title
-                  : 'Hubungkan Sheets'}
+                  : isEmployee
+                    ? 'Akun Karyawan'
+                    : 'Hubungkan Sheets'}
             </span>
           </button>
 
@@ -207,46 +239,125 @@ export function PosBerandaView({
       </div>
 
       {/* Quiet Summary Metrics Strip */}
-      <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
-        <div>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">Omzet Hari Ini</p>
-          <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
-            {formatRupiah(todayRevenue)}
-          </p>
+      {isEmployee ? (
+        <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
+          {preset.showIntakeTab ? (
+            <>
+              <div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  {preset.intakeActiveLabel}
+                </p>
+                <p className="mt-1 font-display text-2xl font-bold text-blue-600 tabular-nums dark:text-blue-400">
+                  {activeServiceCount}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  {businessType === 'fnb' ? 'Siap Saji' : 'Siap Diambil'}
+                </p>
+                <p className="mt-1 font-display text-2xl font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
+                  {readyServiceCount}
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">Transaksi</p>
+                <p className="mt-1 font-display text-2xl font-bold text-blue-600 tabular-nums dark:text-blue-400">
+                  {txCount}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">Stok Tersedia</p>
+                <p className="mt-1 font-display text-2xl font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
+                  {Math.max(0, stockCount - lowStockCount)}
+                </p>
+              </div>
+            </>
+          )}
+          <div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Total {preset.stockTabLabel}
+            </p>
+            <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+              {stockCount}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">Stok Menipis</p>
+            <p
+              className={`mt-1 font-display text-2xl font-bold tabular-nums ${
+                lowStockCount > 0
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-emerald-700 dark:text-emerald-400'
+              }`}
+            >
+              {lowStockCount}
+            </p>
+          </div>
         </div>
-        <div>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">Servis Aktif</p>
-          <p className="mt-1 font-display text-2xl font-bold text-blue-600 tabular-nums dark:text-blue-400">
-            {activeServiceCount}
-          </p>
+      ) : (
+        <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
+          <div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">Omzet Hari Ini</p>
+            <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+              {formatRupiah(todayRevenue)}
+            </p>
+          </div>
+          {preset.showIntakeTab ? (
+            <div>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                {preset.intakeActiveLabel}
+              </p>
+              <p className="mt-1 font-display text-2xl font-bold text-blue-600 tabular-nums dark:text-blue-400">
+                {activeServiceCount}
+              </p>
+            </div>
+          ) : (
+            <div>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">Total Transaksi</p>
+              <p className="mt-1 font-display text-2xl font-bold text-blue-600 tabular-nums dark:text-blue-400">
+                {txCount}
+              </p>
+            </div>
+          )}
+          <div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">Stok Menipis</p>
+            <p
+              className={`mt-1 font-display text-2xl font-bold tabular-nums ${
+                lowStockCount > 0
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-emerald-700 dark:text-emerald-400'
+              }`}
+            >
+              {lowStockCount}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">Sisa Piutang DP</p>
+            <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+              {formatRupiah(totalReceivable)}
+            </p>
+          </div>
         </div>
-        <div>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">Stok Menipis</p>
-          <p
-            className={`mt-1 font-display text-2xl font-bold tabular-nums ${
-              lowStockCount > 0
-                ? 'text-amber-600 dark:text-amber-400'
-                : 'text-emerald-700 dark:text-emerald-400'
-            }`}
-          >
-            {lowStockCount}
-          </p>
-        </div>
-        <div>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">Sisa Piutang DP</p>
-          <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
-            {formatRupiah(totalReceivable)}
-          </p>
-        </div>
-      </div>
+      )}
 
-      {/* 6 Icon Menu Cards */}
+      {/* Icon Menu Cards */}
       <div>
         <h2 className="text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">
           Menu Utama POS
         </h2>
 
-        <div className="mt-4 grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-6">
+        <div
+          className={`mt-4 grid grid-cols-2 gap-3.5 sm:grid-cols-3 ${
+            menuCards.length <= 4
+              ? 'lg:grid-cols-4'
+              : menuCards.length === 5
+                ? 'lg:grid-cols-5'
+                : 'lg:grid-cols-6'
+          }`}
+        >
           {menuCards.map((item) => {
             const Icon = item.icon;
             return (

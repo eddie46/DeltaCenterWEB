@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   Boxes,
@@ -10,19 +10,15 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { StockCategory, StockItem } from '../types/pos';
+import { getBusinessPreset } from '../lib/businessPresets';
+import type { StockCategory, StockItem, StoreBusinessType } from '../types/pos';
 
 interface PosStockTabProps {
   items: StockItem[];
+  businessType?: StoreBusinessType;
+  canManage?: boolean;
   onItemsChange: (updater: (prev: StockItem[]) => StockItem[]) => void;
 }
-
-const STOCK_CATEGORIES: StockCategory[] = [
-  'Sparepart HP',
-  'Sparepart Laptop',
-  'Aksesoris',
-  'Elektronik & Lainnya',
-];
 
 function formatRupiah(amount: number): string {
   return new Intl.NumberFormat('id-ID', {
@@ -32,28 +28,32 @@ function formatRupiah(amount: number): string {
   }).format(amount);
 }
 
-function generateSku(category: StockCategory): string {
-  const prefix =
-    category === 'Sparepart HP'
-      ? 'HP'
-      : category === 'Sparepart Laptop'
-        ? 'LT'
-        : category === 'Aksesoris'
-          ? 'AKS'
-          : 'ELK';
+function generateSku(
+  category: StockCategory,
+  prefixes: Partial<Record<StockCategory, string>>
+): string {
+  const prefix = prefixes[category] ?? 'ITM';
   const seq = String(Math.floor(100 + Math.random() * 900));
   return `${prefix}-${seq}`;
 }
 
-export function PosStockTab({ items, onItemsChange }: PosStockTabProps) {
+export function PosStockTab({
+  items,
+  businessType = 'service',
+  canManage = true,
+  onItemsChange,
+}: PosStockTabProps) {
+  const preset = getBusinessPreset(businessType);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'Semua' | 'Menipis' | StockCategory>('Semua');
 
   // Form state (add / edit)
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [sku, setSku] = useState(() => generateSku('Sparepart HP'));
+  const [sku, setSku] = useState(() =>
+    generateSku(preset.stockDefaultCategory, preset.stockSkuPrefixes)
+  );
   const [name, setName] = useState('');
-  const [category, setCategory] = useState<StockCategory>('Sparepart HP');
+  const [category, setCategory] = useState<StockCategory>(preset.stockDefaultCategory);
   const [buyPrice, setBuyPrice] = useState('');
   const [sellPrice, setSellPrice] = useState('');
   const [quantity, setQuantity] = useState('5');
@@ -61,10 +61,17 @@ export function PosStockTab({ items, onItemsChange }: PosStockTabProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
 
-  const resetForm = (nextCategory: StockCategory = 'Sparepart HP') => {
+  useEffect(() => {
+    setCategoryFilter('Semua');
+    setEditingId(null);
+    setCategory(preset.stockDefaultCategory);
+    setSku(generateSku(preset.stockDefaultCategory, preset.stockSkuPrefixes));
+  }, [businessType, preset.stockDefaultCategory, preset.stockSkuPrefixes]);
+
+  const resetForm = (nextCategory: StockCategory = preset.stockDefaultCategory) => {
     setEditingId(null);
     setCategory(nextCategory);
-    setSku(generateSku(nextCategory));
+    setSku(generateSku(nextCategory, preset.stockSkuPrefixes));
     setName('');
     setBuyPrice('');
     setSellPrice('');
@@ -123,7 +130,7 @@ export function PosStockTab({ items, onItemsChange }: PosStockTabProps) {
     } else {
       const newItem: StockItem = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        sku: sku.trim() || generateSku(category),
+        sku: sku.trim() || generateSku(category, preset.stockSkuPrefixes),
         name: name.trim(),
         category,
         buyPrice: parsedBuy,
@@ -188,7 +195,8 @@ export function PosStockTab({ items, onItemsChange }: PosStockTabProps) {
 
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-      {/* LEFT: Form Tambah / Edit Stok */}
+      {/* LEFT: Form Tambah / Edit Stok (Khusus Pemilik Toko) */}
+      {canManage && (
       <div className="lg:col-span-5">
         <form
           onSubmit={handleSubmit}
@@ -197,10 +205,10 @@ export function PosStockTab({ items, onItemsChange }: PosStockTabProps) {
           <div className="flex items-center justify-between border-b border-zinc-200 pb-4 dark:border-zinc-800">
             <div>
               <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-                {editingId ? 'Edit Barang Stok' : 'Tambah Barang / Sparepart'}
+                {editingId ? preset.stockEditTitle : preset.stockFormTitle}
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Barang dengan stok tersedia otomatis muncul di katalog Kasir.
+                Item dengan stok tersedia otomatis muncul di katalog Kasir.
               </p>
             </div>
             {editingId ? (
@@ -240,7 +248,7 @@ export function PosStockTab({ items, onItemsChange }: PosStockTabProps) {
                 htmlFor="stock-category"
                 className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
               >
-                Kategori
+                {preset.stockCategoryLabel}
               </label>
               <select
                 id="stock-category"
@@ -248,11 +256,11 @@ export function PosStockTab({ items, onItemsChange }: PosStockTabProps) {
                 onChange={(e) => {
                   const next = e.target.value as StockCategory;
                   setCategory(next);
-                  if (!editingId) setSku(generateSku(next));
+                  if (!editingId) setSku(generateSku(next, preset.stockSkuPrefixes));
                 }}
                 className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
               >
-                {STOCK_CATEGORIES.map((cat) => (
+                {preset.stockCategories.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>
@@ -266,14 +274,14 @@ export function PosStockTab({ items, onItemsChange }: PosStockTabProps) {
               htmlFor="stock-name"
               className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
             >
-              Nama Sparepart / Barang *
+              {preset.stockNameLabel} *
             </label>
             <input
               id="stock-name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Contoh: LCD iPhone 11 Original / SSD NVMe 256GB"
+              placeholder={preset.stockNamePlaceholder}
               className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
             />
           </div>
@@ -373,11 +381,16 @@ export function PosStockTab({ items, onItemsChange }: PosStockTabProps) {
           </button>
         </form>
       </div>
+      )}
 
       {/* RIGHT: Summary & Inventory List */}
-      <div className="space-y-5 lg:col-span-7">
+      <div className={`space-y-5 ${canManage ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
         {/* Quiet Summary Bar */}
-        <div className="grid grid-cols-3 gap-4 border-y border-zinc-200 py-4 text-xs dark:border-zinc-800">
+        <div
+          className={`grid gap-4 border-y border-zinc-200 py-4 text-xs dark:border-zinc-800 ${
+            canManage ? 'grid-cols-3' : 'grid-cols-2'
+          }`}
+        >
           <div>
             <p className="text-zinc-500 dark:text-zinc-400">Total Unit Stok</p>
             <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
@@ -396,12 +409,14 @@ export function PosStockTab({ items, onItemsChange }: PosStockTabProps) {
               {lowStockCount}
             </p>
           </div>
-          <div>
-            <p className="text-zinc-500 dark:text-zinc-400">Estimasi Nilai Stok</p>
-            <p className="mt-1 font-display text-xl font-bold text-zinc-950 tabular-nums sm:text-2xl dark:text-zinc-50">
-              {formatRupiah(totalAssetValue)}
-            </p>
-          </div>
+          {canManage && (
+            <div>
+              <p className="text-zinc-500 dark:text-zinc-400">Estimasi Nilai Stok</p>
+              <p className="mt-1 font-display text-xl font-bold text-zinc-950 tabular-nums sm:text-2xl dark:text-zinc-50">
+                {formatRupiah(totalAssetValue)}
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Search & Filter */}
@@ -419,7 +434,7 @@ export function PosStockTab({ items, onItemsChange }: PosStockTabProps) {
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama sparepart, aksesoris, atau SKU..."
+              placeholder={`Cari nama ${preset.stockItemUnitLabel}, kategori, atau SKU...`}
               className="min-h-10 w-full rounded-xl border border-zinc-200 bg-white pl-10 pr-4 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
             />
           </div>
@@ -429,7 +444,7 @@ export function PosStockTab({ items, onItemsChange }: PosStockTabProps) {
             aria-label="Filter kategori stok"
             className="flex flex-wrap items-center gap-1.5"
           >
-            {(['Semua', 'Menipis', ...STOCK_CATEGORIES] as const).map((cat) => {
+            {(['Semua', 'Menipis', ...preset.stockCategories] as const).map((cat) => {
               const active = categoryFilter === cat;
               return (
                 <button
@@ -454,10 +469,10 @@ export function PosStockTab({ items, onItemsChange }: PosStockTabProps) {
         {filteredItems.length === 0 ? (
           <div className="rounded-2xl border border-zinc-200 bg-white px-6 py-14 text-center dark:border-zinc-800 dark:bg-[#111114]">
             <p className="font-display text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-              Tidak ada barang stok yang cocok
+              Tidak ada {preset.stockItemUnitLabel} yang cocok
             </p>
             <p className="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400">
-              Tambahkan sparepart baru di sebelah kiri atau ubah kata kunci pencarian.
+              Tambahkan {preset.stockItemUnitLabel} baru di sebelah kiri atau ubah kata kunci pencarian.
             </p>
           </div>
         ) : (
@@ -498,59 +513,75 @@ export function PosStockTab({ items, onItemsChange }: PosStockTabProps) {
                       <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
                         {formatRupiah(item.sellPrice)}
                       </strong>
-                      {item.buyPrice > 0 && ` · Modal ${formatRupiah(item.buyPrice)}`}
+                      {canManage && item.buyPrice > 0 && ` · Modal ${formatRupiah(item.buyPrice)}`}
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <div className="inline-flex items-center rounded-lg border border-zinc-200 dark:border-zinc-800">
-                      <button
-                        type="button"
-                        onClick={() => adjustQty(item.id, -1)}
-                        disabled={item.quantity === 0}
-                        aria-label={`Kurangi stok ${item.name}`}
-                        className="inline-flex h-8 w-8 items-center justify-center text-zinc-600 hover:text-zinc-950 disabled:opacity-40 dark:text-zinc-400 dark:hover:text-zinc-100"
-                      >
-                        <Minus className="h-3.5 w-3.5" />
-                      </button>
+                    {canManage ? (
+                      <>
+                        <div className="inline-flex items-center rounded-lg border border-zinc-200 dark:border-zinc-800">
+                          <button
+                            type="button"
+                            onClick={() => adjustQty(item.id, -1)}
+                            disabled={item.quantity === 0}
+                            aria-label={`Kurangi stok ${item.name}`}
+                            className="inline-flex h-8 w-8 items-center justify-center text-zinc-600 hover:text-zinc-950 disabled:opacity-40 dark:text-zinc-400 dark:hover:text-zinc-100"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span
+                            className={`min-w-9 text-center font-mono text-xs font-bold tabular-nums ${
+                              isOut
+                                ? 'text-red-600 dark:text-red-400'
+                                : isLow
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-zinc-950 dark:text-zinc-50'
+                            }`}
+                          >
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => adjustQty(item.id, 1)}
+                            aria-label={`Tambah stok ${item.name}`}
+                            className="inline-flex h-8 w-8 items-center justify-center text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleStartEdit(item)}
+                          aria-label={`Edit ${item.name}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-blue-600 hover:text-blue-600 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-blue-400"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(item.id)}
+                          aria-label={`Hapus ${item.name}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    ) : (
                       <span
-                        className={`min-w-9 text-center font-mono text-xs font-bold tabular-nums ${
+                        className={`inline-flex min-h-8 items-center rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 font-mono text-xs font-semibold tabular-nums dark:border-zinc-800 dark:bg-[#09090B] ${
                           isOut
                             ? 'text-red-600 dark:text-red-400'
                             : isLow
                               ? 'text-amber-600 dark:text-amber-400'
-                              : 'text-zinc-950 dark:text-zinc-50'
+                              : 'text-zinc-900 dark:text-zinc-100'
                         }`}
                       >
-                        {item.quantity}
+                        Sisa: {item.quantity} unit
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => adjustQty(item.id, 1)}
-                        aria-label={`Tambah stok ${item.name}`}
-                        className="inline-flex h-8 w-8 items-center justify-center text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleStartEdit(item)}
-                      aria-label={`Edit ${item.name}`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-blue-600 hover:text-blue-600 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-blue-400"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(item.id)}
-                      aria-label={`Hapus ${item.name}`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    )}
                   </div>
                 </div>
               );

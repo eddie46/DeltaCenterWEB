@@ -49,6 +49,7 @@
         "address": { "type": "string", "maxLength": 240 },
         "defaultWarranty": { "type": "string", "maxLength": 40 },
         "receiptFooter": { "type": "string", "maxLength": 240 },
+        "businessType": { "type": "string", "enum": ["service", "fnb", "retail"] },
         "planType": { "type": "string", "enum": ["7_days", "1_month", "3_months", "6_months", "12_months", "unlimited"] },
         "expiresAt": { "type": ["string", "null"], "format": "date-time" },
         "adminNote": { "type": "string", "maxLength": 240 },
