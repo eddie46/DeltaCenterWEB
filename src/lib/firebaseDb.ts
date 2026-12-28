@@ -1,11 +1,7 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
-  browserLocalPersistence,
   getAuth,
-  GoogleAuthProvider,
   onAuthStateChanged,
-  setPersistence,
-  signInWithPopup,
   type User,
 } from 'firebase/auth';
 import {
@@ -39,6 +35,11 @@ import type {
   UserRole,
 } from '../types/pos';
 import { getBusinessPreset, normalizeBusinessType } from './businessPresets';
+import {
+  clearAccessToken,
+  getRememberMePreference,
+  googleSignIn,
+} from './googleAuth';
 
 export const SUPER_ADMIN_EMAIL = 'edie.pwo@gmail.com';
 export const SUPER_ADMIN_STORE_ID = 'platform';
@@ -238,6 +239,9 @@ function mapStoreDoc(id: string, s: Record<string, unknown>, fallbackName = ''):
     sheetTitle: typeof s.sheetTitle === 'string' ? s.sheetTitle : '',
     sheetUrl: typeof s.sheetUrl === 'string' ? s.sheetUrl : '',
     sheetLastSyncedAt: typeof s.sheetLastSyncedAt === 'string' ? s.sheetLastSyncedAt : '',
+    appsScriptUrl: typeof s.appsScriptUrl === 'string' ? s.appsScriptUrl : '',
+    appsScriptSecret:
+      typeof s.appsScriptSecret === 'string' ? s.appsScriptSecret : '',
     createdAt: toIsoString(s.createdAt) ?? undefined,
   };
 }
@@ -261,6 +265,8 @@ export interface DbStore {
   sheetTitle?: string;
   sheetUrl?: string;
   sheetLastSyncedAt?: string;
+  appsScriptUrl?: string;
+  appsScriptSecret?: string;
   createdAt?: string;
 }
 
@@ -299,14 +305,17 @@ export function subscribePosAuth(cb: (user: User | null) => void): () => void {
 }
 
 export async function signInWithGooglePos(): Promise<User> {
-  await setPersistence(auth, browserLocalPersistence);
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: 'select_account' });
-  const result = await signInWithPopup(auth, provider);
-  return result.user;
+  const { user } = await googleSignIn(
+    getRememberMePreference(),
+    false,
+    undefined,
+    { requireAccessToken: false }
+  );
+  return user;
 }
 
 export async function signOutPos(): Promise<void> {
+  clearAccessToken();
   await auth.signOut();
 }
 
@@ -757,6 +766,33 @@ export async function saveStoreSheetLink(
       sheetTitle: sheet ? clampStr(sheet.title, 120) : '',
       sheetUrl: sheet ? clampStr(sheet.url, 300) : '',
       sheetLastSyncedAt: sheet?.lastSyncedAt ? clampStr(sheet.lastSyncedAt, 40) : '',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function saveStoreAppsScriptConfig(
+  storeId: string,
+  config: { url: string; secret: string } | null,
+  sheet?: LinkedSpreadsheet | null
+): Promise<void> {
+  const path = `stores/${storeId}`;
+  try {
+    await updateDoc(doc(db, 'stores', storeId), {
+      appsScriptUrl: config ? clampStr(config.url, 300) : '',
+      appsScriptSecret: config ? clampStr(config.secret, 120) : '',
+      ...(sheet !== undefined
+        ? {
+            sheetId: sheet ? clampStr(sheet.id, 120) : '',
+            sheetTitle: sheet ? clampStr(sheet.title, 120) : '',
+            sheetUrl: sheet ? clampStr(sheet.url, 300) : '',
+            sheetLastSyncedAt: sheet?.lastSyncedAt
+              ? clampStr(sheet.lastSyncedAt, 40)
+              : '',
+          }
+        : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

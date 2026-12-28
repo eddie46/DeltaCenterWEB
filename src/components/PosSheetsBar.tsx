@@ -1,20 +1,30 @@
 import { useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   CloudDownload,
   CloudUpload,
+  Code2,
+  Copy,
   ExternalLink,
   FileSpreadsheet,
   Link2,
   Loader2,
   LogOut,
   Plus,
+  RefreshCw,
   Unlink,
   X,
 } from 'lucide-react';
 import type { LinkedSpreadsheet, PosActiveUser } from '../types/pos';
 import { extractSpreadsheetId } from '../lib/googleSheets';
+import {
+  buildAppsScriptCode,
+  generateAppsScriptSecret,
+  isValidAppsScriptUrl,
+  type AppsScriptConfig,
+} from '../lib/appsScriptSheets';
 
 export type PendingSheetAction =
   | { type: 'create'; title: string }
@@ -46,6 +56,9 @@ interface PosSheetsBarProps {
   onPushToSheets: () => Promise<void>;
   onUnlinkSheet: () => void;
   onLogout: () => Promise<void>;
+  appsScriptConfig?: AppsScriptConfig | null;
+  onConnectAppsScript?: (config: AppsScriptConfig) => Promise<void>;
+  onDisconnectAppsScript?: () => Promise<void>;
 }
 
 export function PosSheetsBar({
@@ -67,11 +80,59 @@ export function PosSheetsBar({
   onPushToSheets,
   onUnlinkSheet,
   onLogout,
+  appsScriptConfig,
+  onConnectAppsScript,
+  onDisconnectAppsScript,
 }: PosSheetsBarProps) {
   const [sheetInput, setSheetInput] = useState('');
   const [inputError, setInputError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingSheetAction | null>(null);
+  const [setupMode, setSetupMode] = useState<'apps_script' | 'oauth'>('apps_script');
+  const [scriptUrlInput, setScriptUrlInput] = useState(
+    () => appsScriptConfig?.url ?? ''
+  );
+  const [scriptSecret, setScriptSecret] = useState(
+    () => appsScriptConfig?.secret || generateAppsScriptSecret()
+  );
+  const [showScriptCode, setShowScriptCode] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [showScriptEditor, setShowScriptEditor] = useState(false);
   const isStoreAdmin = user.role === 'admin_toko';
+  const isAppsScriptActive = Boolean(
+    appsScriptConfig?.url && appsScriptConfig?.secret
+  );
+
+  const generatedCode = buildAppsScriptCode(scriptSecret);
+
+  const handleCopyScript = async () => {
+    try {
+      await navigator.clipboard.writeText(generatedCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2500);
+    } catch {
+      setShowScriptCode(true);
+    }
+  };
+
+  const handleAppsScriptSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!onConnectAppsScript) return;
+    const trimmedUrl = scriptUrlInput.trim();
+    const trimmedSecret = scriptSecret.trim();
+    if (!isValidAppsScriptUrl(trimmedUrl)) {
+      setInputError(
+        'Masukkan URL Web App Apps Script yang valid (diawali https://script.google.com/macros/s/ dan diakhiri /exec).'
+      );
+      return;
+    }
+    if (trimmedSecret.length < 8) {
+      setInputError('Kunci rahasia minimal 8 karakter.');
+      return;
+    }
+    setInputError(null);
+    await onConnectAppsScript({ url: trimmedUrl, secret: trimmedSecret });
+    setShowScriptEditor(false);
+  };
 
   const handleConnectSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -149,56 +210,460 @@ export function PosSheetsBar({
 
         {/* Bottom Row: Google Sheets Connection & Sync Controls */}
         <div className="mt-3.5 space-y-3">
-          {!linkedSheet && !isStoreAdmin ? (
+          {isAppsScriptActive ? (
+            <div className="space-y-3">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <FileSpreadsheet
+                      className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate font-semibold text-zinc-950 dark:text-zinc-50">
+                      {linkedSheet?.title || 'Google Sheets Toko'}
+                    </span>
+                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      Apps Script · Tanpa Pop-up
+                    </span>
+                    {linkedSheet?.url && (
+                      <a
+                        href={linkedSheet.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline dark:text-blue-400"
+                      >
+                        <span>Buka Sheet</span>
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Koneksi otomatis aktif untuk pemilik &amp; karyawan tanpa perlu login izin Google berulang
+                    {formattedLastSync && ` · Terakhir sinkron ${formattedLastSync}`}
+                    {hasUnsyncedChanges && (
+                      <span className="font-semibold text-amber-600 dark:text-amber-400">
+                        {' '}
+                        · Ada perubahan lokal belum disimpan
+                      </span>
+                    )}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => setPendingAction({ type: 'pull' })}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 transition-colors hover:border-zinc-400 disabled:opacity-50 whitespace-nowrap dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
+                  >
+                    {isBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <CloudDownload className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>Muat dari Sheets</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() =>
+                      setPendingAction({
+                        type: 'push',
+                        intakeCount,
+                        stockCount,
+                        poCount,
+                        txCount,
+                      })
+                    }
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {isBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <CloudUpload className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>Simpan ke Sheets</span>
+                  </button>
+
+                  {isStoreAdmin && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setScriptUrlInput(appsScriptConfig?.url ?? '');
+                          setScriptSecret(
+                            appsScriptConfig?.secret || generateAppsScriptSecret()
+                          );
+                          setShowScriptEditor((prev) => !prev);
+                        }}
+                        title="Lihat / ubah Apps Script"
+                        aria-label="Lihat atau ubah Apps Script"
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 transition-colors hover:border-blue-600 hover:text-blue-600 disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-400"
+                      >
+                        <Code2 className="h-3.5 w-3.5" />
+                      </button>
+
+                      {onDisconnectAppsScript && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void onDisconnectAppsScript()}
+                          title="Putuskan Apps Script"
+                          aria-label="Putuskan Apps Script"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 transition-colors hover:border-red-300 hover:text-red-600 disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-400"
+                        >
+                          <Unlink className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {isStoreAdmin && showScriptEditor && (
+                <form
+                  onSubmit={handleAppsScriptSubmit}
+                  className="space-y-3 rounded-xl border border-zinc-200 bg-[#FAFAFA] p-4 dark:border-zinc-800 dark:bg-[#09090B]"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      Pengaturan Apps Script
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyScript()}
+                      className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-700 hover:border-blue-600 hover:text-blue-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+                    >
+                      {copiedCode ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>{copiedCode ? 'Kode Tersalin' : 'Salin Kode Script'}</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="url"
+                      value={scriptUrlInput}
+                      onChange={(e) => setScriptUrlInput(e.target.value)}
+                      placeholder="https://script.google.com/macros/s/.../exec"
+                      className="min-h-9 rounded-lg border border-zinc-200 bg-white px-3 font-mono text-[11px] text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+                    />
+                    <input
+                      type="text"
+                      value={scriptSecret}
+                      onChange={(e) => setScriptSecret(e.target.value)}
+                      placeholder="Kunci rahasia toko"
+                      className="min-h-9 rounded-lg border border-zinc-200 bg-white px-3 font-mono text-[11px] text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowScriptEditor(false)}
+                      className="min-h-8 rounded-lg border border-zinc-200 px-3 text-xs font-medium text-zinc-600 dark:border-zinc-800 dark:text-zinc-400"
+                    >
+                      Tutup
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isBusy}
+                      className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                    >
+                      <span>Simpan &amp; Tes</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          ) : !linkedSheet && !isStoreAdmin ? (
             <div className="flex items-start gap-2.5 text-xs text-zinc-600 dark:text-zinc-400">
               <FileSpreadsheet
                 className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400 dark:text-zinc-500"
                 aria-hidden="true"
               />
               <span>
-                Menunggu pemilik toko menghubungkan Google Sheets toko. Pengaturan pembuatan dan penggantian Sheet hanya dapat dilakukan oleh pemilik toko.
+                Menunggu pemilik toko menghubungkan Google Sheets toko (Apps Script atau Google Drive). Pengaturan hanya dapat dilakukan oleh pemilik toko.
               </span>
             </div>
-          ) : !hasAccessToken ? (
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-2.5 text-xs text-zinc-600 dark:text-zinc-400">
-                <FileSpreadsheet
-                  className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-                  aria-hidden="true"
-                />
-                <span>
-                  {isStoreAdmin ? (
-                    <>
-                      Login Google Anda diingat. Klik tombol di samping untuk mengaktifkan kembali koneksi{' '}
-                      <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
-                        Google Sheets
-                      </strong>
-                      {linkedSheet ? ` (${linkedSheet.title})` : ''}.
-                    </>
-                  ) : (
-                    <>
-                      Google Sheets toko{' '}
-                      <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
-                        {linkedSheet?.title}
-                      </strong>{' '}
-                      sudah disetel pemilik toko. Klik tombol di samping untuk memuat atau menyimpan data bersama.
-                    </>
-                  )}
-                </span>
+          ) : isStoreAdmin && !linkedSheet && onConnectAppsScript ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSetupMode('apps_script');
+                    setInputError(null);
+                  }}
+                  aria-pressed={setupMode === 'apps_script'}
+                  className={`min-h-8 rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
+                    setupMode === 'apps_script'
+                      ? 'bg-blue-600 text-white'
+                      : 'border border-zinc-200 bg-[#FAFAFA] text-zinc-700 hover:border-zinc-300 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-300'
+                  }`}
+                >
+                  Apps Script (Tanpa Pop-up Izin)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSetupMode('oauth');
+                    setInputError(null);
+                  }}
+                  aria-pressed={setupMode === 'oauth'}
+                  className={`min-h-8 rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
+                    setupMode === 'oauth'
+                      ? 'bg-blue-600 text-white'
+                      : 'border border-zinc-200 bg-[#FAFAFA] text-zinc-700 hover:border-zinc-300 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-300'
+                  }`}
+                >
+                  Login Google (drive.file)
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={onReconnectSheets}
-                disabled={isBusy}
-                className="inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap"
-              >
-                {isBusy ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span>Sambungkan Google Sheets</span>
-              </button>
+
+              {setupMode === 'apps_script' ? (
+                <form
+                  onSubmit={handleAppsScriptSubmit}
+                  className="space-y-3 rounded-xl border border-zinc-200 bg-[#FAFAFA] p-4 dark:border-zinc-800 dark:bg-[#09090B]"
+                >
+                  <ol className="list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-600 dark:text-zinc-400">
+                    <li>
+                      Buat atau buka Google Sheets toko Anda, lalu klik menu{' '}
+                      <strong className="text-zinc-900 dark:text-zinc-100">
+                        Extensions → Apps Script
+                      </strong>
+                      .
+                    </li>
+                    <li>
+                      Hapus kode lama, salin &amp; tempel kode di bawah, lalu tekan{' '}
+                      <strong className="text-zinc-900 dark:text-zinc-100">Save</strong>.
+                    </li>
+                    <li>
+                      Klik{' '}
+                      <strong className="text-zinc-900 dark:text-zinc-100">
+                        Deploy → New deployment → Web app
+                      </strong>{' '}
+                      (<em>Execute as:</em> <strong>Me</strong>, <em>Who has access:</em>{' '}
+                      <strong>Anyone</strong>).
+                    </li>
+                    <li>
+                      Tempel URL Web App (<span className="font-mono">.../exec</span>) ke kolom di bawah lalu klik{' '}
+                      <strong className="text-zinc-900 dark:text-zinc-100">
+                        Tes &amp; Hubungkan
+                      </strong>
+                      .
+                    </li>
+                  </ol>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 dark:border-zinc-800 dark:bg-zinc-900">
+                      <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+                        Kunci:
+                      </span>
+                      <input
+                        type="text"
+                        value={scriptSecret}
+                        onChange={(e) => setScriptSecret(e.target.value)}
+                        aria-label="Kunci rahasia Apps Script"
+                        className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-zinc-900 focus:outline-none dark:text-zinc-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setScriptSecret(generateAppsScriptSecret())}
+                        title="Buat kunci baru"
+                        aria-label="Buat kunci rahasia baru"
+                        className="text-zinc-400 hover:text-blue-600"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyScript()}
+                      className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 transition-colors hover:border-blue-600 hover:text-blue-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    >
+                      {copiedCode ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>{copiedCode ? 'Kode Tersalin' : 'Salin Kode Script'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowScriptCode((prev) => !prev)}
+                      className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                    >
+                      <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{showScriptCode ? 'Sembunyikan' : 'Lihat Kode'}</span>
+                    </button>
+                  </div>
+
+                  {showScriptCode && (
+                    <pre className="max-h-52 overflow-auto rounded-lg border border-zinc-200 bg-zinc-950 p-3 font-mono text-[10px] leading-relaxed text-zinc-100 dark:border-zinc-800">
+                      {generatedCode}
+                    </pre>
+                  )}
+
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      type="url"
+                      value={scriptUrlInput}
+                      onChange={(e) => setScriptUrlInput(e.target.value)}
+                      placeholder="https://script.google.com/macros/s/...../exec"
+                      className="min-h-10 flex-1 rounded-lg border border-zinc-200 bg-white px-3 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isBusy || !scriptUrlInput.trim()}
+                      className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {isBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>Tes &amp; Hubungkan</span>
+                    </button>
+                  </div>
+                </form>
+              ) : !hasAccessToken ? (
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-2.5 text-xs text-zinc-600 dark:text-zinc-400">
+                    <FileSpreadsheet
+                      className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Aktifkan koneksi Google Drive (<span className="font-mono">drive.file</span>) untuk membuat Sheet POS baru langsung dari aplikasi.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onReconnectSheets}
+                    disabled={isBusy}
+                    className="inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {isBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>Sambungkan Google Sheets</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <FileSpreadsheet
+                        className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                        aria-hidden="true"
+                      />
+                      <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
+                        Google Sheets POS:
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          setPendingAction({
+                            type: 'create',
+                            title: 'Delta Center — Data POS Teknisi',
+                          })
+                        }
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        <span>Buat Sheet POS Baru</span>
+                      </button>
+                    </div>
+
+                    <form
+                      onSubmit={handleConnectSubmit}
+                      className="flex flex-1 items-center gap-2 lg:max-w-md"
+                    >
+                      <label htmlFor="pos-sheet-url" className="sr-only">
+                        Tautan atau ID Google Sheets dari Delta Center
+                      </label>
+                      <input
+                        id="pos-sheet-url"
+                        type="text"
+                        value={sheetInput}
+                        onChange={(e) => setSheetInput(e.target.value)}
+                        placeholder="ID / link Sheet buatan Delta Center..."
+                        className="min-h-9 flex-1 rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                      />
+                      <button
+                        type="submit"
+                        disabled={isBusy || !sheetInput.trim()}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 transition-colors hover:border-blue-600 hover:text-blue-600 disabled:opacity-50 whitespace-nowrap dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-blue-400"
+                      >
+                        <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Hubungkan</span>
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : !hasAccessToken ? (
+            <div className="space-y-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-2.5 text-xs text-zinc-600 dark:text-zinc-400">
+                  <FileSpreadsheet
+                    className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {isStoreAdmin ? (
+                      <>
+                        Login Google Anda diingat. Klik tombol di samping untuk mengaktifkan kembali koneksi{' '}
+                        <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
+                          Google Sheets
+                        </strong>
+                        {linkedSheet ? ` (${linkedSheet.title})` : ''}.
+                      </>
+                    ) : (
+                      <>
+                        Google Sheets toko{' '}
+                        <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
+                          {linkedSheet?.title}
+                        </strong>{' '}
+                        sudah disetel pemilik toko. Klik tombol di samping untuk memuat atau menyimpan data bersama.
+                      </>
+                    )}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onReconnectSheets}
+                  disabled={isBusy}
+                  className="inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap"
+                >
+                  {isBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>Sambungkan Google Sheets</span>
+                </button>
+              </div>
+              {isStoreAdmin && onConnectAppsScript && (
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  Ingin tanpa pop-up izin Google lagi? Putuskan tautan Sheet lalu pilih tab{' '}
+                  <strong>Apps Script (Tanpa Pop-up Izin)</strong>.
+                </p>
+              )}
             </div>
           ) : !linkedSheet ? (
             <div className="space-y-3">

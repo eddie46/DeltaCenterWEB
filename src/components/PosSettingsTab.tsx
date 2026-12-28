@@ -23,6 +23,7 @@ import { PosPrinterSettingsCard } from './PosPrinterSettingsCard';
 import { PosStoreTeamCard } from './PosStoreTeamCard';
 import { PosSuperAdminStoresCard } from './PosSuperAdminStoresCard';
 import type { ThermalPrinterSettings } from '../lib/thermalPrinter';
+import type { AppsScriptConfig } from '../lib/appsScriptSheets';
 
 interface PosSettingsTabProps {
   user: PosActiveUser;
@@ -53,6 +54,9 @@ interface PosSettingsTabProps {
   printerSettings?: ThermalPrinterSettings;
   onChangePrinterSettings?: (next: ThermalPrinterSettings) => void;
   onTestPrint?: () => Promise<void>;
+  appsScriptConfig?: AppsScriptConfig | null;
+  onConnectAppsScript?: (config: AppsScriptConfig) => Promise<void>;
+  onDisconnectAppsScript?: () => Promise<void>;
 }
 
 const WARRANTY_OPTIONS = ['Tanpa Garansi', '7 Hari', '30 Hari', '90 Hari'] as const;
@@ -86,6 +90,9 @@ export function PosSettingsTab({
   printerSettings,
   onChangePrinterSettings,
   onTestPrint,
+  appsScriptConfig,
+  onConnectAppsScript,
+  onDisconnectAppsScript,
 }: PosSettingsTabProps) {
   const [draft, setDraft] = useState<PosShopSettings>(shopSettings);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -217,6 +224,9 @@ export function PosSettingsTab({
               onPushToSheets={onPushToSheets}
               onUnlinkSheet={onUnlinkSheet}
               onLogout={onLogout}
+              appsScriptConfig={appsScriptConfig}
+              onConnectAppsScript={onConnectAppsScript}
+              onDisconnectAppsScript={onDisconnectAppsScript}
             />
 
             {isStoreAdmin && user.storeId && storeOwnerUid && (

@@ -29,6 +29,7 @@ import { trackEvent } from '../lib/analytics';
 import {
   auth,
   resolvePosAccount,
+  saveStoreAppsScriptConfig,
   saveStoreProfileSettings,
   saveStoreSheetLink,
   signOutPos,
@@ -48,6 +49,12 @@ import {
   SheetsApiError,
   writePosDataToSheet,
 } from '../lib/googleSheets';
+import {
+  pingAppsScript,
+  readPosDataFromAppsScript,
+  writePosDataToAppsScript,
+  type AppsScriptConfig,
+} from '../lib/appsScriptSheets';
 import type {
   CartItem,
   DeviceKind,
@@ -461,6 +468,16 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   const stockRef = useRef<StockItem[]>(stockItems);
   const poRef = useRef<PurchaseOrder[]>(purchaseOrders);
   const txRef = useRef<SavedTransaction[]>(transactions);
+  const autoPulledStoreRef = useRef<string | null>(null);
+
+  const appsScriptConfig: AppsScriptConfig | null =
+    activeStore?.appsScriptUrl && activeStore?.appsScriptSecret
+      ? {
+          url: activeStore.appsScriptUrl,
+          secret: activeStore.appsScriptSecret,
+        }
+      : null;
+  const isAppsScriptActive = Boolean(appsScriptConfig);
 
   useEffect(() => {
     intakeRef.current = intakeRecords;
@@ -474,6 +491,52 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   useEffect(() => {
     txRef.current = transactions;
   }, [transactions]);
+
+  // Auto-load latest store data once per session when Apps Script bridge is configured
+  useEffect(() => {
+    if (!activeStoreId || !appsScriptConfig || user?.role === 'super_admin') return;
+    const key = `${activeStoreId}|${appsScriptConfig.url}`;
+    if (autoPulledStoreRef.current === key) return;
+    autoPulledStoreRef.current = key;
+
+    let cancelled = false;
+    setIsSheetBusy(true);
+    readPosDataFromAppsScript(appsScriptConfig)
+      .then((result) => {
+        if (cancelled) return;
+        setLinkedSheet(result.info);
+        if (
+          result.intakes.length > 0 ||
+          result.transactions.length > 0 ||
+          (result.stocks !== null && result.stocks.length > 0) ||
+          (result.purchaseOrders !== null && result.purchaseOrders.length > 0)
+        ) {
+          setIntakeRecords(result.intakes);
+          setTransactions(result.transactions);
+          intakeRef.current = result.intakes;
+          txRef.current = result.transactions;
+          if (result.stocks !== null) {
+            setStockItems(result.stocks);
+            stockRef.current = result.stocks;
+          }
+          if (result.purchaseOrders !== null) {
+            setPurchaseOrders(result.purchaseOrders);
+            poRef.current = result.purchaseOrders;
+          }
+          setHasUnsyncedChanges(false);
+        }
+      })
+      .catch(() => {
+        // Keep local cache silently if offline or temporarily unreachable
+      })
+      .finally(() => {
+        if (!cancelled) setIsSheetBusy(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeStoreId, appsScriptConfig?.url, appsScriptConfig?.secret, user?.role]);
 
   const applyResolvedState = (next: ResolvedAccountState) => {
     setAccountState(next);
@@ -862,12 +925,109 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     }
   };
 
-  const handlePullFromSheets = async () => {
-    if (!accessToken || !user || !linkedSheet) return;
+  const handleConnectAppsScript = async (config: AppsScriptConfig) => {
+    if (!activeStoreId || user?.role !== 'admin_toko') return;
     setIsSheetBusy(true);
     setSyncError(null);
     try {
-      const result = await readPosDataFromSheet(accessToken, linkedSheet.id);
+      const info = await pingAppsScript(config);
+      await saveStoreAppsScriptConfig(activeStoreId, config, info);
+      setActiveStore((prev) =>
+        prev
+          ? {
+              ...prev,
+              appsScriptUrl: config.url,
+              appsScriptSecret: config.secret,
+              sheetId: info.id,
+              sheetTitle: info.title,
+              sheetUrl: info.url,
+              sheetLastSyncedAt: info.lastSyncedAt ?? '',
+            }
+          : prev
+      );
+      setLinkedSheet(info);
+      autoPulledStoreRef.current = `${activeStoreId}|${config.url}`;
+
+      const result = await readPosDataFromAppsScript(config);
+      const hasSheetData =
+        result.intakes.length > 0 ||
+        result.transactions.length > 0 ||
+        (result.stocks !== null && result.stocks.length > 0) ||
+        (result.purchaseOrders !== null && result.purchaseOrders.length > 0);
+      if (hasSheetData) {
+        setIntakeRecords(result.intakes);
+        setTransactions(result.transactions);
+        intakeRef.current = result.intakes;
+        txRef.current = result.transactions;
+        if (result.stocks !== null) {
+          setStockItems(result.stocks);
+          stockRef.current = result.stocks;
+        }
+        if (result.purchaseOrders !== null) {
+          setPurchaseOrders(result.purchaseOrders);
+          poRef.current = result.purchaseOrders;
+        }
+        setHasUnsyncedChanges(false);
+        showSyncNotice(
+          `Apps Script terhubung ke "${info.title}" dan data berhasil dimuat.`
+        );
+      } else {
+        setHasUnsyncedChanges(
+          intakeRef.current.length > 0 ||
+            txRef.current.length > 0 ||
+            stockRef.current.length > 0 ||
+            poRef.current.length > 0
+        );
+        showSyncNotice(
+          `Apps Script terhubung ke "${info.title}". Klik "Simpan ke Sheets" untuk menulis data awal.`
+        );
+      }
+    } catch (err: unknown) {
+      handleSheetsError(err);
+    } finally {
+      setIsSheetBusy(false);
+    }
+  };
+
+  const handleDisconnectAppsScript = async () => {
+    if (!activeStoreId || user?.role !== 'admin_toko') return;
+    setIsSheetBusy(true);
+    setSyncError(null);
+    try {
+      await saveStoreAppsScriptConfig(activeStoreId, null, null);
+      setActiveStore((prev) =>
+        prev
+          ? {
+              ...prev,
+              appsScriptUrl: '',
+              appsScriptSecret: '',
+              sheetId: '',
+              sheetTitle: '',
+              sheetUrl: '',
+              sheetLastSyncedAt: '',
+            }
+          : prev
+      );
+      setLinkedSheet(null);
+      setHasUnsyncedChanges(false);
+      autoPulledStoreRef.current = null;
+      showSyncNotice('Koneksi Apps Script diputuskan.');
+    } catch (err: unknown) {
+      handleSheetsError(err);
+    } finally {
+      setIsSheetBusy(false);
+    }
+  };
+
+  const handlePullFromSheets = async () => {
+    if (!user || (!isAppsScriptActive && (!accessToken || !linkedSheet))) return;
+    setIsSheetBusy(true);
+    setSyncError(null);
+    try {
+      const result =
+        isAppsScriptActive && appsScriptConfig
+          ? await readPosDataFromAppsScript(appsScriptConfig)
+          : await readPosDataFromSheet(accessToken!, linkedSheet!.id);
       setLinkedSheet(result.info);
       await persistStoreSheetMeta(result.info);
       setIntakeRecords(result.intakes);
@@ -894,18 +1054,27 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   };
 
   const handlePushToSheets = async () => {
-    if (!accessToken || !user || !linkedSheet) return;
+    if (!user || (!isAppsScriptActive && (!accessToken || !linkedSheet))) return;
     setIsSheetBusy(true);
     setSyncError(null);
     try {
-      const updatedInfo = await writePosDataToSheet(
-        accessToken,
-        linkedSheet.id,
-        intakeRef.current,
-        txRef.current,
-        stockRef.current,
-        poRef.current
-      );
+      const updatedInfo =
+        isAppsScriptActive && appsScriptConfig
+          ? await writePosDataToAppsScript(
+              appsScriptConfig,
+              intakeRef.current,
+              txRef.current,
+              stockRef.current,
+              poRef.current
+            )
+          : await writePosDataToSheet(
+              accessToken!,
+              linkedSheet!.id,
+              intakeRef.current,
+              txRef.current,
+              stockRef.current,
+              poRef.current
+            );
       setLinkedSheet(updatedInfo);
       setHasUnsyncedChanges(false);
       await persistStoreSheetMeta(updatedInfo);
@@ -948,6 +1117,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     poRef.current = [];
     txRef.current = [];
     loadedScopeRef.current = null;
+    autoPulledStoreRef.current = null;
     setCloudError(null);
     setActiveSection('beranda');
   };
@@ -1599,13 +1769,13 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   const isSuperAdmin = user.role === 'super_admin';
   const isStoreAdmin = user.role === 'admin_toko';
   const isEmployee = user.role === 'pengguna';
-  const needsReconnect = Boolean(linkedSheet) && !accessToken;
+  const needsReconnect = !isAppsScriptActive && Boolean(linkedSheet) && !accessToken;
   const showSheetsBanner =
     !isSuperAdmin &&
     activeSection !== 'pengaturan' &&
-    ((isStoreAdmin && !linkedSheet) ||
+    ((isStoreAdmin && !linkedSheet && !isAppsScriptActive) ||
       (isStoreAdmin && needsReconnect) ||
-      (Boolean(linkedSheet) && hasUnsyncedChanges));
+      ((Boolean(linkedSheet) || isAppsScriptActive) && hasUnsyncedChanges));
 
   const statusBanner = (cloudError || (activeSection !== 'pengaturan' && (syncError || syncNotice)) || showSheetsBanner) && (
     <div className="no-print space-y-2">
@@ -1637,7 +1807,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
             <span>{syncError}</span>
           </div>
           <div className="flex shrink-0 items-center gap-3">
-            {linkedSheet && !accessToken && (
+            {!isAppsScriptActive && linkedSheet && !accessToken && (
               <button
                 type="button"
                 disabled={isSheetBusy}
@@ -1668,16 +1838,16 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           <div className="flex items-center gap-2">
             <FileSpreadsheet className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
             <span>
-              {!linkedSheet
+              {!linkedSheet && !isAppsScriptActive
                 ? 'Hubungkan Google Sheets toko Anda agar data servis, stok, PO, dan nota tersimpan di Drive toko sendiri.'
                 : needsReconnect
                   ? hasUnsyncedChanges
-                    ? `Ada perubahan belum tersimpan. Aktifkan ulang koneksi ke "${linkedSheet.title}".`
-                    : `Google Sheets "${linkedSheet.title}" belum aktif di sesi ini.`
-                  : `Ada perubahan lokal yang belum disimpan ke Google Sheets "${linkedSheet.title}".`}
+                    ? `Ada perubahan belum tersimpan. Aktifkan ulang koneksi ke "${linkedSheet?.title || 'Google Sheets Toko'}".`
+                    : `Google Sheets "${linkedSheet?.title || 'Google Sheets Toko'}" belum aktif di sesi ini.`
+                  : `Ada perubahan lokal yang belum disimpan ke Google Sheets "${linkedSheet?.title || 'Google Sheets Toko'}".`}
             </span>
           </div>
-          {!linkedSheet ? (
+          {!linkedSheet && !isAppsScriptActive ? (
             <button
               type="button"
               onClick={() => setActiveSection('pengaturan')}
@@ -1999,6 +2169,9 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           printerSettings={printerSettings}
           onChangePrinterSettings={handleChangePrinterSettings}
           onTestPrint={handleTestPrint}
+          appsScriptConfig={appsScriptConfig}
+          onConnectAppsScript={handleConnectAppsScript}
+          onDisconnectAppsScript={handleDisconnectAppsScript}
         />
       ) : activeSection === 'kasir' ? (
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">

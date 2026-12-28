@@ -81,8 +81,10 @@ export function initPosAuth(
 export async function googleSignIn(
   rememberMe: boolean,
   forceConsent = false,
-  loginHint?: string
-): Promise<{ user: User; accessToken: string }> {
+  loginHint?: string,
+  options?: { requireAccessToken?: boolean }
+): Promise<{ user: User; accessToken: string | null }> {
+  const requireAccessToken = options?.requireAccessToken ?? true;
   setRememberMePreference(rememberMe);
   isSigningIn = true;
   try {
@@ -95,13 +97,13 @@ export async function googleSignIn(
     const result = await signInWithPopup(auth, googleProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
 
-    if (!credential?.accessToken) {
+    if (!credential?.accessToken && requireAccessToken) {
       throw new Error(
         'Izin akses file Google Drive untuk aplikasi tidak diterima. Pastikan Anda mencentang izin tersebut saat login Google.'
       );
     }
 
-    cachedAccessToken = credential.accessToken;
+    cachedAccessToken = credential?.accessToken ?? null;
     return {
       user: result.user,
       accessToken: cachedAccessToken,

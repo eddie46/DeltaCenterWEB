@@ -21,7 +21,7 @@ export const TX_SHEET_TITLE = 'Transaksi';
 export const STOCK_SHEET_TITLE = 'Stok';
 export const PO_SHEET_TITLE = 'Purchase Order';
 
-const INTAKE_HEADERS = [
+export const INTAKE_HEADERS = [
   'ID',
   'No. Servis',
   'Tanggal Masuk',
@@ -39,7 +39,7 @@ const INTAKE_HEADERS = [
   'Status',
 ];
 
-const TX_HEADERS = [
+export const TX_HEADERS = [
   'ID',
   'No. Nota',
   'Tanggal',
@@ -59,7 +59,7 @@ const TX_HEADERS = [
   'Sisa Tagihan',
 ];
 
-const STOCK_HEADERS = [
+export const STOCK_HEADERS = [
   'ID',
   'SKU',
   'Nama Barang',
@@ -71,7 +71,7 @@ const STOCK_HEADERS = [
   'Diperbarui',
 ];
 
-const PO_HEADERS = [
+export const PO_HEADERS = [
   'ID',
   'No. PO',
   'Tanggal',
@@ -392,6 +392,235 @@ function normalizePoStatus(val: string | undefined): PurchaseOrderStatus {
 function toSafeNumber(val: string | undefined): number {
   const num = Number(String(val ?? '0').replace(/[^0-9.-]/g, ''));
   return Number.isFinite(num) && num >= 0 ? num : 0;
+}
+
+export function parseIntakeRows(rows: unknown[][]): IntakeRecord[] {
+  return rows
+    .map((r) => r.map((v) => String(v ?? '')))
+    .filter((row) => row[1] || row[3])
+    .map((row, idx): IntakeRecord => ({
+      id: row[0] || `sheet-in-${idx}-${Date.now()}`,
+      ticketNo: row[1] || `DC-IN-${idx + 1}`,
+      receivedAt:
+        row[2] && !Number.isNaN(Date.parse(row[2]))
+          ? row[2]
+          : new Date().toISOString(),
+      customerName: row[3] || 'Pelanggan',
+      customerPhone: row[4] || '',
+      deviceKind: normalizeDeviceKind(row[5]),
+      deviceModel: row[6] || '-',
+      serialOrImei: row[7] || '-',
+      complaint: row[8] || '-',
+      physicalCondition: row[9] || 'Normal',
+      accessories: row[10]
+        ? row[10]
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : ['Unit Saja'],
+      estimatedCost: toSafeNumber(row[11]),
+      deposit: toSafeNumber(row[12]),
+      estimatedDone: row[13] || '1–2 Hari Kerja',
+      status: normalizeRepairStatus(row[14]),
+    }));
+}
+
+export function parseTxRows(rows: unknown[][]): SavedTransaction[] {
+  return rows
+    .map((r) => r.map((v) => String(v ?? '')))
+    .filter((row) => row[1] || row[3])
+    .map((row, idx): SavedTransaction => {
+      let parsedItems: CartItem[] = [];
+      if (row[11]) {
+        try {
+          const parsed = JSON.parse(row[11]);
+          if (Array.isArray(parsed)) {
+            parsedItems = parsed as CartItem[];
+          }
+        } catch {
+          parsedItems = [];
+        }
+      }
+      if (parsedItems.length === 0 && row[10]) {
+        parsedItems = [
+          {
+            id: `sheet-item-${idx}`,
+            name: row[10],
+            category: 'Servis',
+            price: toSafeNumber(row[14]),
+            qty: 1,
+          },
+        ];
+      }
+
+      return {
+        id: row[0] || `sheet-tx-${idx}-${Date.now()}`,
+        invoiceNo: row[1] || `DC-${idx + 1}`,
+        createdAt:
+          row[2] && !Number.isNaN(Date.parse(row[2]))
+            ? row[2]
+            : new Date().toISOString(),
+        customerName: row[3] || 'Pelanggan Umum',
+        customerPhone: row[4] || '',
+        deviceKind: normalizeDeviceKind(row[5]),
+        deviceDetail: row[6] || '-',
+        warranty: row[7] || '30 Hari',
+        paymentMethod: normalizePaymentMethod(row[8]),
+        paymentStatus: normalizePaymentStatus(row[9]),
+        items: parsedItems,
+        subtotal: toSafeNumber(row[12]),
+        discount: toSafeNumber(row[13]),
+        total: toSafeNumber(row[14]),
+        paidAmount: toSafeNumber(row[15]),
+        remainingBalance: toSafeNumber(row[16]),
+      };
+    });
+}
+
+export function parseStockRows(rows: unknown[][]): StockItem[] {
+  return rows
+    .map((r) => r.map((v) => String(v ?? '')))
+    .filter((row) => row[2])
+    .map((row, idx): StockItem => ({
+      id: row[0] || `sheet-stk-${idx}-${Date.now()}`,
+      sku: row[1] || `SKU-${idx + 1}`,
+      name: row[2] || 'Sparepart',
+      category: normalizeStockCategory(row[3]),
+      buyPrice: toSafeNumber(row[4]),
+      sellPrice: toSafeNumber(row[5]),
+      quantity: toSafeNumber(row[6]),
+      minStock: toSafeNumber(row[7]) || 2,
+      updatedAt:
+        row[8] && !Number.isNaN(Date.parse(row[8]))
+          ? row[8]
+          : new Date().toISOString(),
+    }));
+}
+
+export function parsePoRows(rows: unknown[][]): PurchaseOrder[] {
+  return rows
+    .map((r) => r.map((v) => String(v ?? '')))
+    .filter((row) => row[1] || row[3])
+    .map((row, idx): PurchaseOrder => {
+      let parsedItems: PurchaseOrderItem[] = [];
+      if (row[9]) {
+        try {
+          const parsed = JSON.parse(row[9]);
+          if (Array.isArray(parsed)) {
+            parsedItems = parsed as PurchaseOrderItem[];
+          }
+        } catch {
+          parsedItems = [];
+        }
+      }
+
+      return {
+        id: row[0] || `sheet-po-${idx}-${Date.now()}`,
+        poNumber: row[1] || `DC-PO-${idx + 1}`,
+        createdAt:
+          row[2] && !Number.isNaN(Date.parse(row[2]))
+            ? row[2]
+            : new Date().toISOString(),
+        supplierName: row[3] || 'Supplier',
+        supplierPhone: row[4] || '',
+        expectedDate: row[5] || '',
+        status: normalizePoStatus(row[6]),
+        notes: row[7] || '',
+        items: parsedItems,
+        totalCost: toSafeNumber(row[10]),
+        receivedAt:
+          row[11] && !Number.isNaN(Date.parse(row[11])) ? row[11] : undefined,
+      };
+    });
+}
+
+export function buildIntakeRows(intakes: IntakeRecord[]): (string | number)[][] {
+  return [
+    INTAKE_HEADERS,
+    ...intakes.map((rec) => [
+      rec.id,
+      rec.ticketNo,
+      rec.receivedAt,
+      rec.customerName,
+      rec.customerPhone,
+      rec.deviceKind,
+      rec.deviceModel,
+      rec.serialOrImei,
+      rec.complaint,
+      rec.physicalCondition,
+      rec.accessories.join(', '),
+      rec.estimatedCost,
+      rec.deposit,
+      rec.estimatedDone,
+      rec.status,
+    ]),
+  ];
+}
+
+export function buildTxRows(
+  transactions: SavedTransaction[]
+): (string | number)[][] {
+  return [
+    TX_HEADERS,
+    ...transactions.map((tx) => [
+      tx.id,
+      tx.invoiceNo,
+      tx.createdAt,
+      tx.customerName,
+      tx.customerPhone,
+      tx.deviceKind,
+      tx.deviceDetail,
+      tx.warranty,
+      tx.paymentMethod,
+      tx.paymentStatus,
+      tx.items.map((i) => `${i.name} (${i.qty}x)`).join('; '),
+      JSON.stringify(tx.items),
+      tx.subtotal,
+      tx.discount,
+      tx.total,
+      tx.paidAmount,
+      tx.remainingBalance,
+    ]),
+  ];
+}
+
+export function buildStockRows(stocks: StockItem[]): (string | number)[][] {
+  return [
+    STOCK_HEADERS,
+    ...stocks.map((item) => [
+      item.id,
+      item.sku,
+      item.name,
+      item.category,
+      item.buyPrice,
+      item.sellPrice,
+      item.quantity,
+      item.minStock,
+      item.updatedAt,
+    ]),
+  ];
+}
+
+export function buildPoRows(
+  purchaseOrders: PurchaseOrder[]
+): (string | number)[][] {
+  return [
+    PO_HEADERS,
+    ...purchaseOrders.map((po) => [
+      po.id,
+      po.poNumber,
+      po.createdAt,
+      po.supplierName,
+      po.supplierPhone,
+      po.expectedDate,
+      po.status,
+      po.notes,
+      po.items.map((i) => `${i.name} (${i.receivedQty}/${i.qty}x)`).join('; '),
+      JSON.stringify(po.items),
+      po.totalCost,
+      po.receivedAt ?? '',
+    ]),
+  ];
 }
 
 export async function readPosDataFromSheet(

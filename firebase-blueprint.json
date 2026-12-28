@@ -57,6 +57,8 @@
         "sheetTitle": { "type": "string", "maxLength": 120 },
         "sheetUrl": { "type": "string", "maxLength": 300 },
         "sheetLastSyncedAt": { "type": "string", "maxLength": 40 },
+        "appsScriptUrl": { "type": "string", "maxLength": 300 },
+        "appsScriptSecret": { "type": "string", "maxLength": 120 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

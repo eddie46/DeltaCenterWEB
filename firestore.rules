@@ -97,7 +97,7 @@ service cloud.firestore {
 
     function isValidStore(data) {
       return data.keys().hasAll(['name', 'ownerUid', 'ownerEmail', 'status', 'tagline', 'phone', 'address', 'defaultWarranty', 'receiptFooter', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'ownerUid', 'ownerEmail', 'status', 'tagline', 'phone', 'address', 'defaultWarranty', 'receiptFooter', 'businessType', 'planType', 'expiresAt', 'adminNote', 'sheetId', 'sheetTitle', 'sheetUrl', 'sheetLastSyncedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'ownerUid', 'ownerEmail', 'status', 'tagline', 'phone', 'address', 'defaultWarranty', 'receiptFooter', 'businessType', 'planType', 'expiresAt', 'adminNote', 'sheetId', 'sheetTitle', 'sheetUrl', 'sheetLastSyncedAt', 'appsScriptUrl', 'appsScriptSecret', 'createdAt', 'updatedAt'])
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
         && isValidId(data.ownerUid)
         && data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 160
@@ -115,6 +115,8 @@ service cloud.firestore {
         && (!('sheetTitle' in data) || (data.sheetTitle is string && data.sheetTitle.size() <= 120))
         && (!('sheetUrl' in data) || (data.sheetUrl is string && data.sheetUrl.size() <= 300))
         && (!('sheetLastSyncedAt' in data) || (data.sheetLastSyncedAt is string && data.sheetLastSyncedAt.size() <= 40))
+        && (!('appsScriptUrl' in data) || (data.appsScriptUrl is string && data.appsScriptUrl.size() <= 300))
+        && (!('appsScriptSecret' in data) || (data.appsScriptSecret is string && data.appsScriptSecret.size() <= 120))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -370,7 +372,7 @@ service cloud.firestore {
           (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'businessType', 'planType', 'expiresAt', 'adminNote', 'name', 'phone', 'updatedAt'])) ||
           (isActiveStoreAdmin(storeId)
             && incoming().status == existing().status
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tagline', 'phone', 'address', 'defaultWarranty', 'receiptFooter', 'sheetId', 'sheetTitle', 'sheetUrl', 'sheetLastSyncedAt', 'updatedAt']))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tagline', 'phone', 'address', 'defaultWarranty', 'receiptFooter', 'sheetId', 'sheetTitle', 'sheetUrl', 'sheetLastSyncedAt', 'appsScriptUrl', 'appsScriptSecret', 'updatedAt']))
         );
       allow delete: if isValidId(storeId) && isSuperAdmin();
 
