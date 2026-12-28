@@ -214,11 +214,11 @@ export function PosBerandaView({
   };
 
   return (
-    <div className={isHpLayout ? 'space-y-5' : isTabLayout ? 'space-y-6' : 'space-y-8'}>
+    <div className={isHpLayout ? 'space-y-4' : isTabLayout ? 'space-y-6' : 'space-y-8'}>
       {/* Header & Account Strip */}
       <div
-        className={`flex flex-col gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800 ${
-          isHpLayout ? '' : 'sm:flex-row sm:items-end sm:justify-between sm:pb-5'
+        className={`flex flex-col gap-2.5 border-b border-zinc-200 dark:border-zinc-800 ${
+          isHpLayout ? 'pb-3' : 'gap-3 pb-4 sm:flex-row sm:items-end sm:justify-between sm:pb-5'
         }`}
       >
         <div>
@@ -448,16 +448,16 @@ export function PosBerandaView({
         </h2>
 
         <div
-          className={`mt-4 grid ${
+          className={`grid ${
             isHpLayout
-              ? 'grid-cols-2 gap-2.5'
+              ? 'mt-2.5 grid-cols-2 gap-2'
               : isTabLayout
-                ? 'grid-cols-2 gap-3.5 sm:grid-cols-3'
+                ? 'mt-4 grid-cols-2 gap-3.5 sm:grid-cols-3'
                 : menuCards.length <= 4
-                  ? 'grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4'
+                  ? 'mt-4 grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4'
                   : menuCards.length === 5
-                    ? 'grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5'
-                    : 'grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-6'
+                    ? 'mt-4 grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5'
+                    : 'mt-4 grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-6'
           }`}
         >
           {menuCards.map((item) => {
@@ -468,30 +468,36 @@ export function PosBerandaView({
                 type="button"
                 onClick={() => onSelectSection(item.id)}
                 className={`group flex flex-col items-center rounded-2xl border border-zinc-200 bg-white text-center transition-all hover:border-blue-600 hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-zinc-800 dark:bg-[#111114] dark:hover:border-blue-400 ${
-                  isHpLayout ? 'px-3 py-5' : 'px-4 py-7'
+                  isHpLayout ? 'px-3 py-3.5' : 'px-4 py-7'
                 }`}
               >
                 <span
                   className={`flex items-center justify-center rounded-xl border border-zinc-200 bg-[#FAFAFA] text-zinc-900 transition-colors group-hover:border-blue-600/30 group-hover:bg-blue-600/10 group-hover:text-blue-600 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100 dark:group-hover:border-blue-400/30 dark:group-hover:bg-blue-500/15 dark:group-hover:text-blue-400 ${
-                    isHpLayout ? 'h-11 w-11' : 'h-13 w-13'
+                    isHpLayout ? 'h-10 w-10' : 'h-13 w-13'
                   }`}
                 >
-                  <Icon className={isHpLayout ? 'h-5 w-5' : 'h-6 w-6'} aria-hidden="true" />
+                  <Icon className={isHpLayout ? 'h-4.5 w-4.5' : 'h-6 w-6'} aria-hidden="true" />
                 </span>
 
                 <span
                   className={`font-display font-semibold text-zinc-950 transition-colors group-hover:text-blue-600 dark:text-zinc-50 dark:group-hover:text-blue-400 ${
-                    isHpLayout ? 'mt-3 text-sm' : 'mt-4 text-base'
+                    isHpLayout ? 'mt-2 text-xs' : 'mt-4 text-base'
                   }`}
                 >
                   {item.label}
                 </span>
 
-                <span className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-                  {item.subtitle}
-                </span>
+                {!isHpLayout && (
+                  <span className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                    {item.subtitle}
+                  </span>
+                )}
 
-                <span className="mt-2.5 font-mono text-[11px] font-medium text-zinc-600 tabular-nums dark:text-zinc-400">
+                <span
+                  className={`font-mono text-[11px] font-medium text-zinc-500 tabular-nums dark:text-zinc-400 ${
+                    isHpLayout ? 'mt-0.5' : 'mt-2.5 text-zinc-600'
+                  }`}
+                >
                   {item.meta}
                 </span>
               </button>

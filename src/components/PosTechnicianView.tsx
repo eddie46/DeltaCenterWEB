@@ -9,8 +9,8 @@ import {
   ChevronUp,
   ClipboardList,
   Copy,
-  Download,
   FileSpreadsheet,
+  FileText,
   History,
   Loader2,
   Minus,
@@ -95,6 +95,10 @@ import { PosIntakeTab } from './PosIntakeTab';
 import { PosPurchaseOrderTab } from './PosPurchaseOrderTab';
 import { PosSettingsTab } from './PosSettingsTab';
 import { PosStockTab } from './PosStockTab';
+import {
+  exportPosReportToExcel,
+  exportPosReportToPdf,
+} from '../lib/reportExport';
 
 type ServiceCategory =
   | 'Semua'
@@ -479,6 +483,8 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   const [showLayoutPicker, setShowLayoutPicker] = useState(false);
   const [hpCashierPane, setHpCashierPane] = useState<'catalog' | 'cart'>('catalog');
   const [showHpCustomerMeta, setShowHpCustomerMeta] = useState(false);
+  const [expandedHpTxId, setExpandedHpTxId] = useState<string | null>(null);
+  const [exportingFormat, setExportingFormat] = useState<'excel' | 'pdf' | null>(null);
   const needsLayoutAfterLoginRef = useRef(false);
 
   const handleChangeDeviceLayout = (mode: DeviceLayoutMode) => {
@@ -1747,41 +1753,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     }
   };
 
-  const handleExportCsv = () => {
-    if (user?.role !== 'admin_toko' || transactions.length === 0) return;
-    const header = [
-      'No Nota',
-      'Tanggal',
-      'Pelanggan',
-      'Perangkat',
-      'Detail',
-      'Metode',
-      'Status',
-      'Total',
-      'Dibayar',
-      'Sisa',
-    ];
-    const rows = transactions.map((tx) => [
-      tx.invoiceNo,
-      new Date(tx.createdAt).toISOString(),
-      `"${tx.customerName.replace(/"/g, '""')}"`,
-      tx.deviceKind,
-      `"${tx.deviceDetail.replace(/"/g, '""')}"`,
-      tx.paymentMethod,
-      tx.paymentStatus,
-      tx.total,
-      tx.paidAmount,
-      tx.remainingBalance,
-    ]);
-    const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `delta-center-pos-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
+  // Export handlers defined after summary memos below
 
   // Summary stats for Beranda POS & History/Rekap
   const activeServiceCount = intakeRecords.filter(
@@ -1858,6 +1830,33 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     }
     return totals;
   }, [filteredTransactions]);
+
+  const handleExportReport = async (format: 'excel' | 'pdf') => {
+    if (user?.role !== 'admin_toko' || filteredTransactions.length === 0 || exportingFormat) {
+      return;
+    }
+    setExportingFormat(format);
+    try {
+      const payload = {
+        shopSettings,
+        businessType,
+        period: historyPeriod,
+        transactions: filteredTransactions,
+        stockItems,
+        totalRevenue: filteredRevenue,
+        totalReceivable: filteredReceivable,
+        methodBreakdown,
+      };
+      if (format === 'excel') {
+        await exportPosReportToExcel(payload);
+      } else {
+        await exportPosReportToPdf(payload);
+      }
+      trackEvent('outbound_click', `POS Export ${format.toUpperCase()} (${historyPeriod})`);
+    } finally {
+      setExportingFormat(null);
+    }
+  };
 
   if (!authReady) {
     return (
@@ -2199,37 +2198,73 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   return (
     <div className={`${layoutWrapperClass} ${isHpLayout ? 'space-y-4' : isTabLayout ? 'space-y-5' : 'space-y-6'}`}>
       {/* Single Unified Navigation Row: Breadcrumb on Left + Layout Switcher + POS Menus on Right */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-2.5 border-b border-zinc-200 pb-3 dark:border-zinc-800">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <button
-            type="button"
-            onClick={() => setActiveSection('beranda')}
-            className="inline-flex min-h-8 items-center gap-1.5 font-semibold text-zinc-700 transition-colors hover:text-blue-600 dark:text-zinc-300 dark:hover:text-blue-400"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Beranda POS</span>
-          </button>
-          <span className="text-zinc-400 dark:text-zinc-600" aria-hidden="true">
-            /
-          </span>
-          <span className="font-medium text-zinc-500 dark:text-zinc-400">
-            {navItems.find((n) => n.id === activeSection)?.label}
-          </span>
-          {user.branch && !isHpLayout && (
-            <span className="ml-1 rounded-md border border-zinc-200 bg-[#FAFAFA] px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-300">
-              {user.branch}
+      <div
+        className={`no-print border-b border-zinc-200 dark:border-zinc-800 ${
+          isHpLayout
+            ? 'space-y-2 pb-2.5'
+            : 'flex flex-wrap items-center justify-between gap-2.5 pb-3'
+        }`}
+      >
+        <div className={`flex items-center justify-between gap-2 text-xs ${isHpLayout ? 'w-full' : ''}`}>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveSection('beranda')}
+              className="inline-flex min-h-8 shrink-0 items-center gap-1.5 font-semibold text-zinc-700 transition-colors hover:text-blue-600 dark:text-zinc-300 dark:hover:text-blue-400"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isHpLayout ? 'Beranda' : 'Beranda POS'}</span>
+            </button>
+            <span className="text-zinc-400 dark:text-zinc-600" aria-hidden="true">
+              /
             </span>
-          )}
-        </div>
+            <span className="truncate font-medium text-zinc-500 dark:text-zinc-400">
+              {navItems.find((n) => n.id === activeSection)?.label}
+            </span>
+            {user.branch && !isHpLayout && (
+              <span className="ml-1 rounded-md border border-zinc-200 bg-[#FAFAFA] px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-300">
+                {user.branch}
+              </span>
+            )}
+          </div>
 
-        <div className={`flex items-center gap-2 ${isHpLayout ? 'w-full flex-col items-stretch' : 'flex-wrap'}`}>
-          {canChooseDeviceLayout && (
+          {isHpLayout && canChooseDeviceLayout && (
             <div
               role="group"
               aria-label="Mode tampilan perangkat"
-              className={`inline-flex items-center gap-0.5 rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-[#111114] ${
-                isHpLayout ? 'self-end' : ''
-              }`}
+              className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-[#111114]"
+            >
+              {DEVICE_LAYOUT_OPTIONS.map((opt) => {
+                const Icon = LAYOUT_ICONS[opt.id];
+                const active = deviceLayout === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleChangeDeviceLayout(opt.id)}
+                    title={`Tampilan ${opt.label}`}
+                    className={`inline-flex min-h-7 items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${
+                      active
+                        ? 'bg-blue-600 text-white'
+                        : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    <Icon className="h-3 w-3" aria-hidden="true" />
+                    <span>{opt.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className={`flex items-center gap-2 ${isHpLayout ? 'w-full' : 'flex-wrap'}`}>
+          {!isHpLayout && canChooseDeviceLayout && (
+            <div
+              role="group"
+              aria-label="Mode tampilan perangkat"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-[#111114]"
             >
               {DEVICE_LAYOUT_OPTIONS.map((opt) => {
                 const Icon = LAYOUT_ICONS[opt.id];
@@ -2272,7 +2307,9 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveSection(tab.id)}
-                  className={`inline-flex min-h-8 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  className={`inline-flex min-h-8 items-center gap-1.5 rounded-md font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    isHpLayout ? 'px-2.5 py-1 text-[11px]' : 'px-3 py-1.5 text-xs'
+                  } ${
                     active
                       ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
                       : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'
@@ -2320,6 +2357,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           items={stockItems}
           businessType={businessType}
           canManage={isStoreAdmin}
+          deviceLayout={activeLayout}
           onItemsChange={handleStockItemsChange}
           onOpenPo={isStoreAdmin ? () => setActiveSection('po') : undefined}
         />
@@ -3366,42 +3404,48 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
         </div>
       ) : (
         /* RIWAYAT TRANSAKSI & REKAP KASIR */
-        <div className="space-y-6">
+        <div className={isHpLayout ? 'space-y-3.5' : 'space-y-6'}>
           {/* Period Filter & Search */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div
-              role="group"
-              aria-label="Filter periode rekap"
-              className="flex flex-wrap items-center gap-1.5"
-            >
-              {(
-                [
-                  { id: 'semua', label: 'Semua' },
-                  { id: 'hari-ini', label: 'Hari Ini' },
-                  { id: '7-hari', label: '7 Hari' },
-                  { id: 'bulan-ini', label: 'Bulan Ini' },
-                ] as const
-              ).map((period) => {
-                const active = historyPeriod === period.id;
-                return (
-                  <button
-                    key={period.id}
-                    type="button"
-                    onClick={() => setHistoryPeriod(period.id)}
-                    aria-pressed={active}
-                    className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                      active
-                        ? 'bg-zinc-950 text-white dark:bg-zinc-100 dark:text-zinc-950'
-                        : 'text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
-                    }`}
-                  >
-                    {period.label}
-                  </button>
-                );
-              })}
+          <div className={`flex flex-col ${isHpLayout ? 'gap-2.5' : 'gap-3 sm:flex-row sm:items-center sm:justify-between'}`}>
+            <div className="flex items-center justify-between gap-2">
+              <div
+                role="group"
+                aria-label="Filter periode rekap"
+                className={`flex items-center gap-1.5 ${
+                  isHpLayout ? 'flex-nowrap overflow-x-auto pb-0.5 -mx-1 px-1' : 'flex-wrap'
+                }`}
+              >
+                {(
+                  [
+                    { id: 'semua', label: 'Semua' },
+                    { id: 'hari-ini', label: 'Hari Ini' },
+                    { id: '7-hari', label: '7 Hari' },
+                    { id: 'bulan-ini', label: 'Bulan Ini' },
+                  ] as const
+                ).map((period) => {
+                  const active = historyPeriod === period.id;
+                  return (
+                    <button
+                      key={period.id}
+                      type="button"
+                      onClick={() => setHistoryPeriod(period.id)}
+                      aria-pressed={active}
+                      className={`rounded-lg font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        isHpLayout ? 'min-h-8 px-2.5 py-1 text-[11px]' : 'min-h-9 px-3 py-1.5 text-xs'
+                      } ${
+                        active
+                          ? 'bg-zinc-950 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                          : 'text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                      }`}
+                    >
+                      {period.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="relative w-full sm:max-w-xs">
+            <div className={`relative w-full ${isHpLayout ? '' : 'sm:max-w-xs'}`}>
               <Search
                 className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400"
                 aria-hidden="true"
@@ -3414,7 +3458,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                 type="search"
                 value={historySearch}
                 onChange={(e) => setHistorySearch(e.target.value)}
-                placeholder="Cari nota, pelanggan, perangkat..."
+                placeholder={isHpLayout ? 'Cari nota atau pelanggan...' : 'Cari nota, pelanggan, perangkat...'}
                 className="min-h-9 w-full rounded-lg border border-zinc-200 bg-white pl-9 pr-3 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
               />
             </div>
@@ -3422,16 +3466,75 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
 
           {/* Summary Strip */}
           {isEmployee ? (
-            <div className="flex flex-wrap items-center justify-between gap-4 border-y border-zinc-200 py-5 dark:border-zinc-800">
+            <div
+              className={`flex flex-wrap items-center justify-between gap-3 border-y border-zinc-200 dark:border-zinc-800 ${
+                isHpLayout ? 'py-2.5' : 'py-5'
+              }`}
+            >
               <div>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">Jumlah Transaksi</p>
-                <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Transaksi</p>
+                <p className={`font-display font-bold text-zinc-950 tabular-nums dark:text-zinc-50 ${isHpLayout ? 'text-lg' : 'mt-1 text-2xl'}`}>
                   {filteredTransactions.length}
                 </p>
               </div>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Rekap omzet, ekspor CSV, dan hapus nota hanya tersedia untuk pemilik toko.
+              {!isHpLayout && (
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Rekap omzet, ekspor laporan, dan hapus nota hanya tersedia untuk pemilik toko.
+                </p>
+              )}
+            </div>
+          ) : isHpLayout ? (
+            <div className="space-y-2 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 dark:border-zinc-800 dark:bg-[#111114]">
+              <div className="flex items-baseline justify-between gap-2">
+                <div>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Pemasukan</p>
+                  <p className="font-display text-lg font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+                    {formatRupiah(filteredRevenue)}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Transaksi</p>
+                  <p className="font-display text-lg font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+                    {filteredTransactions.length}
+                  </p>
+                </div>
+              </div>
+              <p className="font-mono text-[10px] text-zinc-500 tabular-nums dark:text-zinc-400">
+                Tunai {formatRupiah(methodBreakdown.Tunai)} · QRIS {formatRupiah(methodBreakdown.QRIS)} · Tf {formatRupiah(methodBreakdown.Transfer)}
+                {filteredReceivable > 0 && (
+                  <span className="font-semibold text-amber-600 dark:text-amber-400">
+                    {' '}· DP {formatRupiah(filteredReceivable)}
+                  </span>
+                )}
               </p>
+              <div className="grid grid-cols-2 gap-1.5 border-t border-zinc-100 pt-2 dark:border-zinc-800/80">
+                <button
+                  type="button"
+                  disabled={filteredTransactions.length === 0 || Boolean(exportingFormat)}
+                  onClick={() => void handleExportReport('excel')}
+                  className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-1 text-[11px] font-semibold text-zinc-800 transition-colors hover:border-emerald-600 hover:text-emerald-700 disabled:opacity-50 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-200"
+                >
+                  {exportingFormat === 'excel' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  )}
+                  <span>Excel</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={filteredTransactions.length === 0 || Boolean(exportingFormat)}
+                  onClick={() => void handleExportReport('pdf')}
+                  className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-1 text-[11px] font-semibold text-zinc-800 transition-colors hover:border-red-600 hover:text-red-700 disabled:opacity-50 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-200"
+                >
+                  {exportingFormat === 'pdf' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <FileText className="h-3.5 w-3.5 text-red-600 dark:text-red-400" aria-hidden="true" />
+                  )}
+                  <span>PDF</span>
+                </button>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-6 border-y border-zinc-200 py-6 sm:grid-cols-4 dark:border-zinc-800">
@@ -3456,28 +3559,47 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                   {formatRupiah(filteredReceivable)}
                 </p>
               </div>
-              <div className="flex items-center justify-between sm:justify-end">
+              <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                 <button
                   type="button"
-                  disabled={transactions.length === 0}
-                  onClick={handleExportCsv}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-800 transition-colors hover:border-blue-600 hover:text-blue-600 disabled:opacity-50 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-200 dark:hover:border-blue-400"
+                  disabled={filteredTransactions.length === 0 || Boolean(exportingFormat)}
+                  onClick={() => void handleExportReport('excel')}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-800 transition-colors hover:border-emerald-600 hover:text-emerald-700 disabled:opacity-50 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-200 dark:hover:border-emerald-400"
                 >
-                  <Download className="h-4 w-4" aria-hidden="true" />
-                  <span>Unduh CSV</span>
+                  {exportingFormat === 'excel' ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  )}
+                  <span>Excel</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={filteredTransactions.length === 0 || Boolean(exportingFormat)}
+                  onClick={() => void handleExportReport('pdf')}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-800 transition-colors hover:border-red-600 hover:text-red-700 disabled:opacity-50 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-200 dark:hover:border-red-400"
+                >
+                  {exportingFormat === 'pdf' ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <FileText className="h-4 w-4 text-red-600 dark:text-red-400" aria-hidden="true" />
+                  )}
+                  <span>PDF</span>
                 </button>
               </div>
             </div>
           )}
 
           {filteredTransactions.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-200 bg-white px-6 py-14 text-center dark:border-zinc-800 dark:bg-[#111114]">
-              <p className="font-display text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+            <div className={`rounded-2xl border border-zinc-200 bg-white text-center dark:border-zinc-800 dark:bg-[#111114] ${isHpLayout ? 'px-4 py-10' : 'px-6 py-14'}`}>
+              <p className={`font-display font-semibold text-zinc-900 dark:text-zinc-100 ${isHpLayout ? 'text-sm' : 'text-lg'}`}>
                 Belum ada transaksi pada periode ini
               </p>
-              <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-                Catat dan simpan transaksi di menu Kasir untuk melihat riwayat dan rekap di sini.
-              </p>
+              {!isHpLayout && (
+                <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
+                  Catat dan simpan transaksi di menu Kasir untuk melihat riwayat dan rekap di sini.
+                </p>
+              )}
             </div>
           ) : (
             <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-[#111114]">
@@ -3488,6 +3610,111 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                   hour: '2-digit',
                   minute: '2-digit',
                 }).format(new Date(tx.createdAt));
+
+                if (isHpLayout) {
+                  const isOpen = expandedHpTxId === tx.id;
+                  const totalQty = tx.items.reduce((sum, i) => sum + i.qty, 0);
+                  return (
+                    <div key={tx.id}>
+                      <button
+                        type="button"
+                        onClick={() => setExpandedHpTxId(isOpen ? null : tx.id)}
+                        aria-expanded={isOpen}
+                        className="flex w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900/60"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="truncate text-xs font-semibold text-zinc-950 dark:text-zinc-50">
+                              {tx.customerName}
+                            </p>
+                            <span className="shrink-0 font-mono text-xs font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+                              {formatRupiah(tx.total)}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+                            <span className="truncate tabular-nums">
+                              {formattedDate} · {tx.paymentMethod} · {totalQty} item
+                            </span>
+                            <span
+                              className={`shrink-0 font-semibold ${
+                                tx.paymentStatus === 'Lunas'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-amber-600 dark:text-amber-400'
+                              }`}
+                            >
+                              {tx.paymentStatus === 'Lunas' ? 'Lunas' : 'DP'}
+                            </span>
+                          </div>
+                        </div>
+                        {isOpen ? (
+                          <ChevronUp className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                        )}
+                      </button>
+
+                      {isOpen && (
+                        <div className="space-y-2.5 border-t border-zinc-100 bg-[#FAFAFA] px-3.5 py-2.5 text-xs dark:border-zinc-800/80 dark:bg-[#09090B]">
+                          <p className="font-mono text-[11px] text-zinc-500 tabular-nums dark:text-zinc-400">
+                            {tx.invoiceNo}
+                            {tx.deviceDetail && tx.deviceDetail !== '-' ? ` · ${tx.deviceDetail}` : ''}
+                            {tx.paymentStatus === 'DP' && (
+                              <span className="font-semibold text-amber-600 dark:text-amber-400">
+                                {' '}· Sisa {formatRupiah(tx.remainingBalance)}
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[11px] text-zinc-700 dark:text-zinc-300">
+                            {tx.items.map((i) => `${i.name} (${i.qty}×)`).join(' · ')}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            {tx.paymentStatus === 'DP' && (
+                              <button
+                                type="button"
+                                onClick={() => handleMarkSettled(tx.id)}
+                                className="min-h-8 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                              >
+                                Lunasi
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(tx.id, buildReceiptText(tx))}
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-300"
+                            >
+                              {copiedKey === tx.id ? (
+                                <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                              <span>{copiedKey === tx.id ? 'Tersalin' : 'Nota'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void triggerPrintReceipt(buildThermalReceiptData(tx))
+                              }
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-300"
+                            >
+                              <Printer className="h-3 w-3" aria-hidden="true" />
+                              <span>Cetak</span>
+                            </button>
+                            {isStoreAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteTx(tx.id)}
+                                aria-label={`Hapus transaksi ${tx.invoiceNo}`}
+                                className="ml-auto inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
 
                 return (
                   <div

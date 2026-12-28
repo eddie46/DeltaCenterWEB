@@ -14,12 +14,14 @@ import {
   X,
 } from 'lucide-react';
 import { getBusinessPreset } from '../lib/businessPresets';
+import type { DeviceLayoutMode } from '../lib/deviceLayout';
 import type { StockCategory, StockItem, StoreBusinessType } from '../types/pos';
 
 interface PosStockTabProps {
   items: StockItem[];
   businessType?: StoreBusinessType;
   canManage?: boolean;
+  deviceLayout?: DeviceLayoutMode;
   onItemsChange: (updater: (prev: StockItem[]) => StockItem[]) => void;
   onOpenPo?: () => void;
 }
@@ -45,14 +47,17 @@ export function PosStockTab({
   items,
   businessType = 'service',
   canManage = true,
+  deviceLayout = 'pc',
   onItemsChange,
   onOpenPo,
 }: PosStockTabProps) {
+  const isHpLayout = deviceLayout === 'hp';
   const preset = getBusinessPreset(businessType);
   const isSimpleMode = businessType !== 'service';
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'Semua' | 'Menipis' | StockCategory>('Semua');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [hpPane, setHpPane] = useState<'list' | 'form'>('list');
 
   // Form state (add / edit)
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -97,6 +102,7 @@ export function PosStockTab({
     setQuantity(String(item.quantity));
     setMinStock(String(item.minStock));
     setFormError(null);
+    if (isHpLayout) setHpPane('form');
   };
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
@@ -151,6 +157,7 @@ export function PosStockTab({
       resetForm(category);
     }
 
+    if (isHpLayout) setHpPane('list');
     setTimeout(() => setSavedBanner(null), 4000);
   };
 
@@ -201,36 +208,76 @@ export function PosStockTab({
   );
 
   return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-      {/* LEFT: Form Tambah / Edit Stok (Khusus Pemilik Toko) */}
-      {canManage && (
-      <div className="lg:col-span-5">
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]"
+    <div className="space-y-4">
+      {isHpLayout && canManage && (
+        <div className="no-print grid grid-cols-2 gap-1.5 rounded-xl bg-zinc-200/80 p-1 dark:bg-zinc-900">
+          <button
+            type="button"
+            onClick={() => setHpPane('list')}
+            aria-pressed={hpPane === 'list'}
+            className={`min-h-10 rounded-lg text-xs font-semibold transition-colors ${
+              hpPane === 'list'
+                ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                : 'text-zinc-600 dark:text-zinc-400'
+            }`}
+          >
+            Daftar ({items.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setHpPane('form')}
+            aria-pressed={hpPane === 'form'}
+            className={`min-h-10 rounded-lg text-xs font-semibold transition-colors ${
+              hpPane === 'form'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-zinc-700 dark:text-zinc-300'
+            }`}
+          >
+            {editingId
+              ? 'Edit'
+              : `+ ${businessType === 'fnb' ? 'Menu' : businessType === 'retail' ? 'Produk' : 'Stok'}`}
+          </button>
+        </div>
+      )}
+
+      <div className={isHpLayout ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-1 gap-8 lg:grid-cols-12'}>
+        {/* LEFT: Form Tambah / Edit Stok (Khusus Pemilik Toko) */}
+        {canManage && (
+        <div
+          className={
+            isHpLayout ? (hpPane === 'list' ? 'hidden' : 'block') : 'lg:col-span-5'
+          }
         >
-          <div className="flex items-center justify-between border-b border-zinc-200 pb-4 dark:border-zinc-800">
-            <div>
-              <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-                {editingId ? preset.stockEditTitle : preset.stockFormTitle}
-              </h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Item dengan stok tersedia otomatis muncul di katalog Kasir.
-              </p>
+          <form
+            onSubmit={handleSubmit}
+            className={`space-y-4 rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111114] ${
+              isHpLayout ? 'p-4' : 'p-6'
+            }`}
+          >
+            <div className="flex items-center justify-between border-b border-zinc-200 pb-3.5 dark:border-zinc-800">
+              <div>
+                <h2 className={`font-display font-semibold text-zinc-950 dark:text-zinc-50 ${isHpLayout ? 'text-base' : 'text-lg'}`}>
+                  {editingId ? preset.stockEditTitle : preset.stockFormTitle}
+                </h2>
+                {!isHpLayout && (
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Item dengan stok tersedia otomatis muncul di katalog Kasir.
+                  </p>
+                )}
+              </div>
+              {editingId ? (
+                <button
+                  type="button"
+                  onClick={() => resetForm()}
+                  aria-label="Batal edit"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : (
+                <Boxes className="h-5 w-5 text-zinc-400" aria-hidden="true" />
+              )}
             </div>
-            {editingId ? (
-              <button
-                type="button"
-                onClick={() => resetForm()}
-                aria-label="Batal edit"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            ) : (
-              <Boxes className="h-5 w-5 text-zinc-400" aria-hidden="true" />
-            )}
-          </div>
 
           {isSimpleMode ? (
             <>
@@ -546,22 +593,61 @@ export function PosStockTab({
       )}
 
       {/* RIGHT: Summary & Inventory List */}
-      <div className={`space-y-5 ${canManage ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
+      <div
+        className={`${isHpLayout ? 'space-y-3.5' : 'space-y-5'} ${
+          isHpLayout
+            ? canManage && hpPane === 'form'
+              ? 'hidden'
+              : 'block'
+            : canManage
+              ? 'lg:col-span-7'
+              : 'lg:col-span-12'
+        }`}
+      >
+        {isHpLayout && savedBanner && (
+          <p className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{savedBanner}</span>
+          </p>
+        )}
+
         {/* Quiet Summary Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-y border-zinc-200 py-4 text-xs dark:border-zinc-800">
-          <div className={`grid flex-1 gap-4 ${canManage ? 'grid-cols-3' : 'grid-cols-2'}`}>
+        <div
+          className={`flex flex-wrap items-center justify-between border-y border-zinc-200 text-xs dark:border-zinc-800 ${
+            isHpLayout ? 'gap-2.5 py-2.5' : 'gap-4 py-4'
+          }`}
+        >
+          <div
+            className={`grid flex-1 ${
+              isHpLayout
+                ? canManage
+                  ? 'grid-cols-3 gap-2'
+                  : 'grid-cols-2 gap-3'
+                : canManage
+                  ? 'grid-cols-3 gap-4'
+                  : 'grid-cols-2 gap-4'
+            }`}
+          >
             <div>
-              <p className="text-zinc-500 dark:text-zinc-400">
-                {isSimpleMode ? `Total ${preset.stockTabLabel}` : 'Total Unit Stok'}
+              <p className={`text-zinc-500 dark:text-zinc-400 ${isHpLayout ? 'text-[11px]' : ''}`}>
+                {isSimpleMode ? `Total ${preset.stockTabLabel}` : 'Total Unit'}
               </p>
-              <p className="mt-1 font-display text-2xl font-bold text-zinc-950 tabular-nums dark:text-zinc-50">
+              <p
+                className={`mt-0.5 font-display font-bold text-zinc-950 tabular-nums dark:text-zinc-50 ${
+                  isHpLayout ? 'text-lg' : 'mt-1 text-2xl'
+                }`}
+              >
                 {isSimpleMode ? items.length : totalUnits}
               </p>
             </div>
             <div>
-              <p className="text-zinc-500 dark:text-zinc-400">Stok Menipis</p>
+              <p className={`text-zinc-500 dark:text-zinc-400 ${isHpLayout ? 'text-[11px]' : ''}`}>
+                Menipis
+              </p>
               <p
-                className={`mt-1 font-display text-2xl font-bold tabular-nums ${
+                className={`mt-0.5 font-display font-bold tabular-nums ${
+                  isHpLayout ? 'text-lg' : 'mt-1 text-2xl'
+                } ${
                   lowStockCount > 0
                     ? 'text-amber-600 dark:text-amber-400'
                     : 'text-emerald-700 dark:text-emerald-400'
@@ -572,8 +658,14 @@ export function PosStockTab({
             </div>
             {canManage && (
               <div>
-                <p className="text-zinc-500 dark:text-zinc-400">Estimasi Nilai Stok</p>
-                <p className="mt-1 font-display text-xl font-bold text-zinc-950 tabular-nums sm:text-2xl dark:text-zinc-50">
+                <p className={`text-zinc-500 dark:text-zinc-400 ${isHpLayout ? 'text-[11px]' : ''}`}>
+                  {isHpLayout ? 'Nilai Stok' : 'Estimasi Nilai Stok'}
+                </p>
+                <p
+                  className={`mt-0.5 truncate font-display font-bold text-zinc-950 tabular-nums dark:text-zinc-50 ${
+                    isHpLayout ? 'text-sm' : 'mt-1 text-xl sm:text-2xl'
+                  }`}
+                >
                   {formatRupiah(totalAssetValue)}
                 </p>
               </div>
@@ -583,10 +675,10 @@ export function PosStockTab({
             <button
               type="button"
               onClick={onOpenPo}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 transition-colors hover:border-blue-600 hover:text-blue-600 whitespace-nowrap dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-blue-400"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-700 transition-colors hover:border-blue-600 hover:text-blue-600 whitespace-nowrap dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-blue-400"
             >
               <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Purchase Order (PO)</span>
+              <span>{isHpLayout ? 'PO' : 'Purchase Order (PO)'}</span>
             </button>
           )}
         </div>
@@ -614,7 +706,9 @@ export function PosStockTab({
           <div
             role="group"
             aria-label="Filter kategori stok"
-            className="flex flex-wrap items-center gap-1.5"
+            className={`flex items-center gap-1.5 ${
+              isHpLayout ? 'flex-nowrap overflow-x-auto pb-1 -mx-1 px-1' : 'flex-wrap'
+            }`}
           >
             {(['Semua', 'Menipis', ...preset.stockCategories] as const).map((cat) => {
               const active = categoryFilter === cat;
@@ -656,37 +750,65 @@ export function PosStockTab({
               return (
                 <div
                   key={item.id}
-                  className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                  className={
+                    isHpLayout
+                      ? 'flex flex-col gap-2.5 p-3'
+                      : 'flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between'
+                  }
                 >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
-                      <span className="font-mono font-semibold text-zinc-900 tabular-nums dark:text-zinc-100">
-                        {item.sku}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{item.category}</span>
-                      {isLow && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400">
-                            <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                            <span>{isOut ? 'Habis' : 'Stok Menipis'}</span>
+                  <div className="min-w-0 space-y-0.5">
+                    {!isHpLayout ? (
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                        <span className="font-mono font-semibold text-zinc-900 tabular-nums dark:text-zinc-100">
+                          {item.sku}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{item.category}</span>
+                        {isLow && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400">
+                              <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                              <span>{isOut ? 'Habis' : 'Stok Menipis'}</span>
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-xs font-semibold text-zinc-950 dark:text-zinc-50">
+                          {item.name}
+                        </p>
+                        <span className="shrink-0 font-mono text-xs font-semibold text-zinc-900 tabular-nums dark:text-zinc-100">
+                          {formatRupiah(item.sellPrice)}
+                        </span>
+                      </div>
+                    )}
+
+                    {!isHpLayout && (
+                      <p className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+                        {item.name}
+                      </p>
+                    )}
+
+                    {isHpLayout ? (
+                      <p className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                        {item.category}
+                        {isLow && (
+                          <span className="ml-1.5 font-semibold text-amber-600 dark:text-amber-400">
+                            · {isOut ? 'Habis' : 'Menipis'}
                           </span>
-                        </>
-                      )}
-                    </div>
-
-                    <p className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
-                      {item.name}
-                    </p>
-
-                    <p className="font-mono text-xs text-zinc-600 tabular-nums dark:text-zinc-400">
-                      Jual{' '}
-                      <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
-                        {formatRupiah(item.sellPrice)}
-                      </strong>
-                      {canManage && item.buyPrice > 0 && ` · Modal ${formatRupiah(item.buyPrice)}`}
-                    </p>
+                        )}
+                      </p>
+                    ) : (
+                      <p className="font-mono text-xs text-zinc-600 tabular-nums dark:text-zinc-400">
+                        Jual{' '}
+                        <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
+                          {formatRupiah(item.sellPrice)}
+                        </strong>
+                        {canManage && item.buyPrice > 0 && ` · Modal ${formatRupiah(item.buyPrice)}`}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -760,6 +882,7 @@ export function PosStockTab({
             })}
           </div>
         )}
+      </div>
       </div>
     </div>
   );
