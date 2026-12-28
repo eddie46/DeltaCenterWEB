@@ -148,7 +148,7 @@ async function sheetsFetch<T>(
         ) {
           needsReconsent = true;
           message =
-            'Izin Google Sheets belum dicentang saat login Google. Klik "Sambungkan Google Sheets" lalu centang kotak izin Google Sheets pada jendela persetujuan Google.';
+            'Izin akses Google belum dicentang saat login. Klik "Sambungkan Google Sheets" lalu centang kotak izin file Google Drive pada jendela persetujuan Google.';
         } else if (
           lower.includes('service_disabled') ||
           lower.includes('has not been used') ||
@@ -157,12 +157,12 @@ async function sheetsFetch<T>(
           message = `Google Sheets API belum aktif pada proyek Google Cloud. (${rawMsg})`;
         } else {
           message = rawMsg
-            ? `Akses ditolak Google Sheets: ${rawMsg}. Pastikan akun Google Anda memiliki izin Editor pada spreadsheet ini.`
-            : 'Akun Google Anda tidak memiliki izin edit pada spreadsheet tersebut.';
+            ? `Akses ditolak Google Sheets: ${rawMsg}. Dengan izin drive.file, gunakan tombol "Buat Sheet POS Baru" dan pastikan akun Anda memiliki izin Editor.`
+            : 'Akun Google Anda tidak memiliki izin pada spreadsheet ini. Gunakan "Buat Sheet POS Baru" untuk membuat file yang bisa diakses aplikasi.';
         }
       } else if (res.status === 404) {
         message =
-          'Spreadsheet tidak ditemukan. Periksa kembali tautan atau ID Google Sheets.';
+          'Spreadsheet tidak ditemukan atau belum dibuat melalui Delta Center. Dengan izin drive.file, buat spreadsheet baru lewat tombol "Buat Sheet POS Baru".';
       } else if (rawMsg) {
         message = rawMsg;
       }

@@ -15,7 +15,7 @@ import {
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-export const SCOPES = ['https://www.googleapis.com/auth/spreadsheets'] as const;
+export const SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
 
 export type PosAuthMethod = 'google' | 'email-login' | 'email-signup';
 
@@ -89,7 +89,7 @@ export async function googleSignIn(
 
     if (!credential?.accessToken) {
       throw new Error(
-        'Izin akses Google Sheets tidak diterima. Pastikan Anda mencentang izin Google Sheets saat login.'
+        'Izin akses file Google Drive untuk aplikasi tidak diterima. Pastikan Anda mencentang izin tersebut saat login Google.'
       );
     }
 

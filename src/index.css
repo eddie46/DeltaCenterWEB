@@ -37,12 +37,33 @@
   animation: marquee-scroll 34s linear infinite;
 }
 
+@keyframes splash-progress {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.animate-splash-progress {
+  animation: splash-progress 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-splash-progress-reduced {
+  animation: splash-progress 0.9s ease-out forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
   .animate-marquee {
     animation: none;
+  }
+  .animate-splash-progress {
+    animation: none;
+    transform: scaleX(1);
   }
 }
 
