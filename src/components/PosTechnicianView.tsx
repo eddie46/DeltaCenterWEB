@@ -469,6 +469,9 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   const poRef = useRef<PurchaseOrder[]>(purchaseOrders);
   const txRef = useRef<SavedTransaction[]>(transactions);
   const autoPulledStoreRef = useRef<string | null>(null);
+  const autoSaveTimerRef = useRef<number | null>(null);
+  const autoSaveInFlightRef = useRef(false);
+  const autoSavePendingRef = useRef(false);
 
   const appsScriptConfig: AppsScriptConfig | null =
     activeStore?.appsScriptUrl && activeStore?.appsScriptSecret
@@ -478,6 +481,13 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
         }
       : null;
   const isAppsScriptActive = Boolean(appsScriptConfig);
+
+  const appsScriptConfigRef = useRef<AppsScriptConfig | null>(appsScriptConfig);
+  const accessTokenRef = useRef<string | null>(accessToken);
+  const linkedSheetRef = useRef<LinkedSpreadsheet | null>(linkedSheet);
+  appsScriptConfigRef.current = appsScriptConfig;
+  accessTokenRef.current = accessToken;
+  linkedSheetRef.current = linkedSheet;
 
   useEffect(() => {
     intakeRef.current = intakeRecords;
@@ -537,6 +547,14 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
       cancelled = true;
     };
   }, [activeStoreId, appsScriptConfig?.url, appsScriptConfig?.secret, user?.role]);
+
+  useEffect(() => {
+    return () => {
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+      }
+    };
+  }, []);
 
   const applyResolvedState = (next: ResolvedAccountState) => {
     setAccountState(next);
@@ -1116,10 +1134,80 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     stockRef.current = [];
     poRef.current = [];
     txRef.current = [];
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    autoSavePendingRef.current = false;
     loadedScopeRef.current = null;
     autoPulledStoreRef.current = null;
     setCloudError(null);
     setActiveSection('beranda');
+  };
+
+  const runAutoSaveToSheets = async () => {
+    const scriptCfg = appsScriptConfigRef.current;
+    const token = accessTokenRef.current;
+    const sheet = linkedSheetRef.current;
+    const canSave = Boolean(scriptCfg || (token && sheet));
+    if (!canSave) return;
+
+    if (autoSaveInFlightRef.current) {
+      autoSavePendingRef.current = true;
+      return;
+    }
+
+    autoSaveInFlightRef.current = true;
+    autoSavePendingRef.current = false;
+    setSyncError(null);
+    try {
+      const updatedInfo = scriptCfg
+        ? await writePosDataToAppsScript(
+            scriptCfg,
+            intakeRef.current,
+            txRef.current,
+            stockRef.current,
+            poRef.current
+          )
+        : await writePosDataToSheet(
+            token!,
+            sheet!.id,
+            intakeRef.current,
+            txRef.current,
+            stockRef.current,
+            poRef.current
+          );
+      setLinkedSheet(updatedInfo);
+      if (!autoSavePendingRef.current) {
+        setHasUnsyncedChanges(false);
+        showSyncNotice('Tersimpan otomatis ke Google Sheets.');
+      }
+      await persistStoreSheetMeta(updatedInfo);
+    } catch (err: unknown) {
+      handleSheetsError(err);
+    } finally {
+      autoSaveInFlightRef.current = false;
+      if (autoSavePendingRef.current) {
+        autoSavePendingRef.current = false;
+        void runAutoSaveToSheets();
+      }
+    }
+  };
+
+  const markDirtyAndAutoSave = () => {
+    if (!linkedSheetRef.current && !appsScriptConfigRef.current) return;
+    setHasUnsyncedChanges(true);
+
+    // Only auto-push when Apps Script is configured or OAuth token is active
+    if (!appsScriptConfigRef.current && !accessTokenRef.current) return;
+
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+    }
+    autoSaveTimerRef.current = window.setTimeout(() => {
+      autoSaveTimerRef.current = null;
+      void runAutoSaveToSheets();
+    }, 600);
   };
 
   const handleIntakeRecordsChange = (
@@ -1129,9 +1217,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     const next = updater(prev);
     intakeRef.current = next;
     setIntakeRecords(next);
-    if (linkedSheet) {
-      setHasUnsyncedChanges(true);
-    }
+    markDirtyAndAutoSave();
   };
 
   const handleStockItemsChange = (
@@ -1142,9 +1228,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     const next = updater(prev);
     stockRef.current = next;
     setStockItems(next);
-    if (linkedSheet) {
-      setHasUnsyncedChanges(true);
-    }
+    markDirtyAndAutoSave();
   };
 
   const handlePurchaseOrdersChange = (
@@ -1155,9 +1239,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     const next = updater(prev);
     poRef.current = next;
     setPurchaseOrders(next);
-    if (linkedSheet) {
-      setHasUnsyncedChanges(true);
-    }
+    markDirtyAndAutoSave();
   };
 
   const handleReceivePoItems = ({
@@ -1236,9 +1318,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     poRef.current = nextOrders;
     setStockItems(nextStock);
     setPurchaseOrders(nextOrders);
-    if (linkedSheet) {
-      setHasUnsyncedChanges(true);
-    }
+    markDirtyAndAutoSave();
   };
 
   const combinedCatalog = useMemo<CatalogService[]>(() => {
@@ -1584,7 +1664,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     const nextTransactions = [record, ...txRef.current];
     txRef.current = nextTransactions;
     setTransactions(nextTransactions);
-    if (linkedSheet) setHasUnsyncedChanges(true);
+    markDirtyAndAutoSave();
     setSavedNotice(`Nota ${record.invoiceNo} berhasil disimpan ke riwayat.`);
     trackEvent('outbound_click', `POS Simpan Nota ${record.invoiceNo}`);
     if (printerSettings.autoPrintAfterSave) {
@@ -1608,7 +1688,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     );
     txRef.current = nextTransactions;
     setTransactions(nextTransactions);
-    if (linkedSheet) setHasUnsyncedChanges(true);
+    markDirtyAndAutoSave();
   };
 
   const handleDeleteTx = (txId: string) => {
@@ -1616,7 +1696,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     const nextTransactions = txRef.current.filter((tx) => tx.id !== txId);
     txRef.current = nextTransactions;
     setTransactions(nextTransactions);
-    if (linkedSheet) setHasUnsyncedChanges(true);
+    markDirtyAndAutoSave();
   };
 
   const handleCopy = async (key: string, text: string) => {
