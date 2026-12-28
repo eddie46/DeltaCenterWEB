@@ -1,6 +1,6 @@
 {
-  "name": "Nadia Kusuma — Portofolio & Blog",
-  "description": "Portofolio pribadi minimalis dengan galeri proyek tersinkronisasi GitHub otomatis, blog tutorial, mode gelap, analitik pengunjung, dan optimasi Vercel.",
+  "name": "Delta Center Web",
+  "description": "Portal workstation Delta Center Web untuk POS Teknisi, Analisa HP, dan Flash ESP32.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

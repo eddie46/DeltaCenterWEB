@@ -1,20 +1,40 @@
-import { useState, type FormEvent } from 'react';
-import type { User } from 'firebase/auth';
-import { CheckCircle2, Download, Save, Store } from 'lucide-react';
-import type { LinkedSpreadsheet, PosShopSettings } from '../types/pos';
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  CalendarClock,
+  CheckCircle2,
+  Download,
+  Infinity as InfinityIcon,
+  LogOut,
+  Save,
+  ShieldCheck,
+  Store,
+} from 'lucide-react';
+import { formatPlanLabel } from '../lib/firebaseDb';
+import type {
+  LinkedSpreadsheet,
+  PosActiveUser,
+  PosShopSettings,
+  StorePlanType,
+} from '../types/pos';
 import { PosSheetsBar } from './PosSheetsBar';
+import { PosStoreTeamCard } from './PosStoreTeamCard';
+import { PosSuperAdminStoresCard } from './PosSuperAdminStoresCard';
 
 interface PosSettingsTabProps {
-  user: User;
+  user: PosActiveUser;
+  storeOwnerUid?: string | null;
+  storePlanType?: StorePlanType | null;
+  storeExpiresAt?: string | null;
   hasAccessToken: boolean;
   linkedSheet: LinkedSpreadsheet | null;
   hasUnsyncedChanges: boolean;
+  isSheetBusy: boolean;
+  syncNotice: string | null;
+  syncError: string | null;
   intakeCount: number;
   txCount: number;
   stockCount: number;
-  isBusy: boolean;
-  syncNotice: string | null;
-  syncError: string | null;
+  poCount: number;
   shopSettings: PosShopSettings;
   onSaveShopSettings: (next: PosShopSettings) => void;
   onExportBackupJson: () => void;
@@ -31,15 +51,19 @@ const WARRANTY_OPTIONS = ['Tanpa Garansi', '7 Hari', '30 Hari', '90 Hari'] as co
 
 export function PosSettingsTab({
   user,
+  storeOwnerUid,
+  storePlanType,
+  storeExpiresAt,
   hasAccessToken,
   linkedSheet,
   hasUnsyncedChanges,
+  isSheetBusy,
+  syncNotice,
+  syncError,
   intakeCount,
   txCount,
   stockCount,
-  isBusy,
-  syncNotice,
-  syncError,
+  poCount,
   shopSettings,
   onSaveShopSettings,
   onExportBackupJson,
@@ -54,6 +78,24 @@ export function PosSettingsTab({
   const [draft, setDraft] = useState<PosShopSettings>(shopSettings);
   const [savedNotice, setSavedNotice] = useState(false);
 
+  useEffect(() => {
+    setDraft(shopSettings);
+  }, [shopSettings]);
+
+  const isSuperAdmin = user.role === 'super_admin';
+  const isStoreAdmin = user.role === 'admin_toko';
+
+  const expiryText =
+    storePlanType === 'unlimited'
+      ? 'Tanpa batas waktu'
+      : storeExpiresAt
+        ? `s.d. ${new Intl.DateTimeFormat('id-ID', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+          }).format(new Date(storeExpiresAt))}`
+        : null;
+
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     onSaveShopSettings({
@@ -64,7 +106,7 @@ export function PosSettingsTab({
       defaultWarranty: draft.defaultWarranty || '30 Hari',
       receiptFooter:
         draft.receiptFooter.trim() ||
-        'Terima kasih telah mempercayakan servis di Delta Center.',
+        'Terima kasih telah mempercayakan servis di toko kami.',
     });
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 3500);
@@ -72,221 +114,307 @@ export function PosSettingsTab({
 
   return (
     <div className="space-y-8">
-      {/* Section 1: Google Account & Google Sheets Sync */}
-      <section className="space-y-3">
-        <div>
-          <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-            Akun Google &amp; Sinkronisasi Google Sheets
-          </h2>
-          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-            Hubungkan spreadsheet Google untuk menyimpan data Penerimaan Service, Stok, dan Riwayat Transaksi.
-          </p>
+      {/* Section 1: Super Admin Store Registry OR Store Google Sheets + Team */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+              {isSuperAdmin
+                ? 'Panel Super Admin — Pendaftar Toko & Tempo'
+                : isStoreAdmin
+                  ? 'Google Sheets Toko & Kelola Karyawan'
+                  : 'Google Sheets Toko & Akun Karyawan'}
+            </h2>
+            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+              {isSuperAdmin
+                ? 'Firebase hanya menyimpan daftar toko, tempo masa aktif, dan status persetujuan. Data transaksi tiap toko tersimpan di Google Sheets masing-masing toko.'
+                : isStoreAdmin
+                  ? 'Hubungkan Google Sheets milik Anda sendiri untuk menyimpan seluruh data Service, Kasir, Stok, PO, dan Riwayat toko.'
+                  : 'Gunakan Google Sheets yang sudah dibagikan oleh Admin Toko Anda untuk memuat dan menyimpan data POS bersama.'}
+            </p>
+          </div>
+
+          {!isSuperAdmin && storePlanType && (
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200">
+              {storePlanType === 'unlimited' ? (
+                <InfinityIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>
+                Masa Aktif: {formatPlanLabel(storePlanType)}
+                {expiryText ? ` (${expiryText})` : ''}
+              </span>
+            </div>
+          )}
         </div>
 
-        <PosSheetsBar
-          user={user}
-          hasAccessToken={hasAccessToken}
-          linkedSheet={linkedSheet}
-          hasUnsyncedChanges={hasUnsyncedChanges}
-          intakeCount={intakeCount}
-          txCount={txCount}
-          stockCount={stockCount}
-          isBusy={isBusy}
-          syncNotice={syncNotice}
-          syncError={syncError}
-          onReconnectSheets={onReconnectSheets}
-          onCreateSpreadsheet={onCreateSpreadsheet}
-          onConnectExistingSpreadsheet={onConnectExistingSpreadsheet}
-          onPullFromSheets={onPullFromSheets}
-          onPushToSheets={onPushToSheets}
-          onUnlinkSheet={onUnlinkSheet}
-          onLogout={onLogout}
-        />
+        {isSuperAdmin ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-[#111114]">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-[#FAFAFA] text-blue-600 dark:border-zinc-800 dark:bg-[#09090B] dark:text-blue-400">
+                  <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+                      {user.displayName || user.email}
+                    </p>
+                    <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                      Super Admin
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    {user.email} · Penyedia POS
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onLogout}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:border-red-300 hover:text-red-600 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-red-900 dark:hover:text-red-400"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Keluar</span>
+              </button>
+            </div>
+
+            <PosSuperAdminStoresCard />
+          </>
+        ) : (
+          <>
+            <PosSheetsBar
+              user={user}
+              hasAccessToken={hasAccessToken}
+              linkedSheet={linkedSheet}
+              hasUnsyncedChanges={hasUnsyncedChanges}
+              intakeCount={intakeCount}
+              stockCount={stockCount}
+              poCount={poCount}
+              txCount={txCount}
+              isBusy={isSheetBusy}
+              syncNotice={syncNotice}
+              syncError={syncError}
+              onReconnectSheets={onReconnectSheets}
+              onCreateSpreadsheet={onCreateSpreadsheet}
+              onConnectExistingSpreadsheet={onConnectExistingSpreadsheet}
+              onPullFromSheets={onPullFromSheets}
+              onPushToSheets={onPushToSheets}
+              onUnlinkSheet={onUnlinkSheet}
+              onLogout={onLogout}
+            />
+
+            {isStoreAdmin && user.storeId && storeOwnerUid && (
+              <PosStoreTeamCard
+                storeId={user.storeId}
+                storeName={user.branch || shopSettings.shopName}
+                ownerUid={storeOwnerUid}
+              />
+            )}
+          </>
+        )}
       </section>
 
-      {/* Section 2: Profil Bengkel & Pengaturan Nota */}
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 lg:col-span-7 dark:border-zinc-800 dark:bg-[#111114]"
-        >
-          <div className="flex items-center justify-between border-b border-zinc-200 pb-4 dark:border-zinc-800">
+      {/* Section 2: Profil Bengkel & Pengaturan Nota (shown for stores, optional for super admin) */}
+      {!isSuperAdmin && (
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+          <form
+            onSubmit={handleSubmit}
+            className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 lg:col-span-7 dark:border-zinc-800 dark:bg-[#111114]"
+          >
+            <div className="flex items-center justify-between border-b border-zinc-200 pb-4 dark:border-zinc-800">
+              <div>
+                <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+                  Profil Toko &amp; Format Nota
+                </h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Muncul pada nota kasir dan tanda terima servis saat disalin atau dicetak.
+                </p>
+              </div>
+              <Store className="h-5 w-5 text-zinc-400" aria-hidden="true" />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="set-shop-name"
+                  className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                >
+                  Nama Toko / Konter
+                </label>
+                <input
+                  id="set-shop-name"
+                  type="text"
+                  value={draft.shopName}
+                  onChange={(e) => setDraft({ ...draft, shopName: e.target.value })}
+                  disabled={!isStoreAdmin}
+                  className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="set-shop-phone"
+                  className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                >
+                  No. WhatsApp / Telepon
+                </label>
+                <input
+                  id="set-shop-phone"
+                  type="tel"
+                  value={draft.phone}
+                  onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
+                  disabled={!isStoreAdmin}
+                  placeholder="08xxxxxxxxxx"
+                  className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="set-shop-tagline"
+                  className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                >
+                  Tagline / Bidang Servis
+                </label>
+                <input
+                  id="set-shop-tagline"
+                  type="text"
+                  value={draft.tagline}
+                  onChange={(e) => setDraft({ ...draft, tagline: e.target.value })}
+                  disabled={!isStoreAdmin}
+                  className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="set-default-warranty"
+                  className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                >
+                  Garansi Servis Default
+                </label>
+                <select
+                  id="set-default-warranty"
+                  value={draft.defaultWarranty}
+                  disabled={!isStoreAdmin}
+                  onChange={(e) =>
+                    setDraft({ ...draft, defaultWarranty: e.target.value })
+                  }
+                  className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+                >
+                  {WARRANTY_OPTIONS.map((w) => (
+                    <option key={w} value={w}>
+                      {w}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
             <div>
-              <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-                Profil Toko &amp; Format Nota
-              </h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Muncul pada nota kasir dan tanda terima servis saat disalin atau dicetak.
+              <label
+                htmlFor="set-shop-address"
+                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+              >
+                Alamat Toko (Opsional)
+              </label>
+              <input
+                id="set-shop-address"
+                type="text"
+                value={draft.address}
+                disabled={!isStoreAdmin}
+                onChange={(e) => setDraft({ ...draft, address: e.target.value })}
+                placeholder="Jl. Contoh No. 12, Kota"
+                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="set-receipt-footer"
+                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+              >
+                Catatan Kaki Nota
+              </label>
+              <textarea
+                id="set-receipt-footer"
+                rows={2}
+                value={draft.receiptFooter}
+                disabled={!isStoreAdmin}
+                onChange={(e) => setDraft({ ...draft, receiptFooter: e.target.value })}
+                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
+              />
+            </div>
+
+            {savedNotice && (
+              <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Pengaturan toko &amp; nota berhasil disimpan.</span>
               </p>
-            </div>
-            <Store className="h-5 w-5 text-zinc-400" aria-hidden="true" />
-          </div>
+            )}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="set-shop-name"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                Nama Toko / Konter
-              </label>
-              <input
-                id="set-shop-name"
-                type="text"
-                value={draft.shopName}
-                onChange={(e) => setDraft({ ...draft, shopName: e.target.value })}
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="set-shop-phone"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                No. WhatsApp / Telepon
-              </label>
-              <input
-                id="set-shop-phone"
-                type="tel"
-                value={draft.phone}
-                onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
-                placeholder="08xxxxxxxxxx"
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="set-shop-tagline"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                Tagline / Bidang Servis
-              </label>
-              <input
-                id="set-shop-tagline"
-                type="text"
-                value={draft.tagline}
-                onChange={(e) => setDraft({ ...draft, tagline: e.target.value })}
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="set-default-warranty"
-                className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-              >
-                Garansi Servis Default
-              </label>
-              <select
-                id="set-default-warranty"
-                value={draft.defaultWarranty}
-                onChange={(e) =>
-                  setDraft({ ...draft, defaultWarranty: e.target.value })
-                }
-                className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-2.5 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-              >
-                {WARRANTY_OPTIONS.map((w) => (
-                  <option key={w} value={w}>
-                    {w}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label
-              htmlFor="set-shop-address"
-              className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+            <button
+              type="submit"
+              disabled={!isStoreAdmin}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Alamat Toko (Opsional)
-            </label>
-            <input
-              id="set-shop-address"
-              type="text"
-              value={draft.address}
-              onChange={(e) => setDraft({ ...draft, address: e.target.value })}
-              placeholder="Jl. Contoh No. 12, Kota"
-              className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-            />
-          </div>
+              <Save className="h-4 w-4" aria-hidden="true" />
+              <span>Simpan Pengaturan</span>
+            </button>
+          </form>
 
-          <div>
-            <label
-              htmlFor="set-receipt-footer"
-              className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-            >
-              Catatan Kaki Nota
-            </label>
-            <textarea
-              id="set-receipt-footer"
-              rows={2}
-              value={draft.receiptFooter}
-              onChange={(e) => setDraft({ ...draft, receiptFooter: e.target.value })}
-              className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
-            />
-          </div>
-
-          {savedNotice && (
-            <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Pengaturan toko &amp; nota berhasil disimpan.</span>
+          {/* Cadangan Data Lokal */}
+          <div className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 lg:col-span-5 dark:border-zinc-800 dark:bg-[#111114]">
+            <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+              Ringkasan &amp; Cadangan Data
+            </h2>
+            <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+              Data tersimpan di Google Sheets toko Anda (dengan cache sementara di browser ini) dan bisa diunduh sebagai file cadangan JSON kapan saja.
             </p>
-          )}
 
-          <button
-            type="submit"
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
-          >
-            <Save className="h-4 w-4" aria-hidden="true" />
-            <span>Simpan Pengaturan</span>
-          </button>
-        </form>
+            <dl className="divide-y divide-zinc-200 border-y border-zinc-200 text-xs dark:divide-zinc-800 dark:border-zinc-800">
+              <div className="flex items-center justify-between py-3">
+                <dt className="text-zinc-500 dark:text-zinc-400">Data Penerimaan Service</dt>
+                <dd className="font-mono font-semibold text-zinc-950 tabular-nums dark:text-zinc-50">
+                  {intakeCount} unit
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-3">
+                <dt className="text-zinc-500 dark:text-zinc-400">Jenis Barang Stok</dt>
+                <dd className="font-mono font-semibold text-zinc-950 tabular-nums dark:text-zinc-50">
+                  {stockCount} item
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-3">
+                <dt className="text-zinc-500 dark:text-zinc-400">Purchase Order (PO)</dt>
+                <dd className="font-mono font-semibold text-zinc-950 tabular-nums dark:text-zinc-50">
+                  {poCount} PO
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-3">
+                <dt className="text-zinc-500 dark:text-zinc-400">Riwayat Transaksi Kasir</dt>
+                <dd className="font-mono font-semibold text-zinc-950 tabular-nums dark:text-zinc-50">
+                  {txCount} nota
+                </dd>
+              </div>
+            </dl>
 
-        {/* Cadangan Data Lokal */}
-        <div className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 lg:col-span-5 dark:border-zinc-800 dark:bg-[#111114]">
-          <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-            Ringkasan &amp; Cadangan Data
-          </h2>
-          <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-            Seluruh catatan tersimpan otomatis di browser dan dapat disinkronkan ke Google Sheets kapan saja. Anda juga bisa mengunduh salinan cadangan JSON secara lokal.
-          </p>
-
-          <dl className="divide-y divide-zinc-200 border-y border-zinc-200 text-xs dark:divide-zinc-800 dark:border-zinc-800">
-            <div className="flex items-center justify-between py-3">
-              <dt className="text-zinc-500 dark:text-zinc-400">Data Penerimaan Service</dt>
-              <dd className="font-mono font-semibold text-zinc-950 tabular-nums dark:text-zinc-50">
-                {intakeCount} unit
-              </dd>
-            </div>
-            <div className="flex items-center justify-between py-3">
-              <dt className="text-zinc-500 dark:text-zinc-400">Jenis Barang Stok</dt>
-              <dd className="font-mono font-semibold text-zinc-950 tabular-nums dark:text-zinc-50">
-                {stockCount} item
-              </dd>
-            </div>
-            <div className="flex items-center justify-between py-3">
-              <dt className="text-zinc-500 dark:text-zinc-400">Riwayat Transaksi Kasir</dt>
-              <dd className="font-mono font-semibold text-zinc-950 tabular-nums dark:text-zinc-50">
-                {txCount} nota
-              </dd>
-            </div>
-          </dl>
-
-          <button
-            type="button"
-            onClick={onExportBackupJson}
-            className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-zinc-200 bg-[#FAFAFA] px-4 py-2 text-xs font-semibold text-zinc-800 transition-colors hover:border-blue-600 hover:text-blue-600 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-200 dark:hover:border-blue-400"
-          >
-            <Download className="h-4 w-4" aria-hidden="true" />
-            <span>Unduh Cadangan Data (JSON)</span>
-          </button>
+            <button
+              type="button"
+              onClick={onExportBackupJson}
+              className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-zinc-200 bg-[#FAFAFA] px-4 py-2 text-xs font-semibold text-zinc-800 transition-colors hover:border-blue-600 hover:text-blue-600 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-200 dark:hover:border-blue-400"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>Unduh Cadangan Data (JSON)</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

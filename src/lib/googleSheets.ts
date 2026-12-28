@@ -5,6 +5,9 @@ import type {
   LinkedSpreadsheet,
   PaymentMethod,
   PaymentStatus,
+  PurchaseOrder,
+  PurchaseOrderItem,
+  PurchaseOrderStatus,
   RepairStatus,
   SavedTransaction,
   StockCategory,
@@ -16,6 +19,7 @@ const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 export const INTAKE_SHEET_TITLE = 'Penerimaan';
 export const TX_SHEET_TITLE = 'Transaksi';
 export const STOCK_SHEET_TITLE = 'Stok';
+export const PO_SHEET_TITLE = 'Purchase Order';
 
 const INTAKE_HEADERS = [
   'ID',
@@ -65,6 +69,21 @@ const STOCK_HEADERS = [
   'Stok',
   'Batas Minimum',
   'Diperbarui',
+];
+
+const PO_HEADERS = [
+  'ID',
+  'No. PO',
+  'Tanggal',
+  'Supplier',
+  'No. HP Supplier',
+  'Estimasi Datang',
+  'Status',
+  'Catatan',
+  'Rincian Item',
+  'Items JSON',
+  'Total Nilai',
+  'Diterima Pada',
 ];
 
 export class SheetsApiError extends Error {
@@ -215,6 +234,7 @@ export async function createPosSpreadsheet(
           { properties: { title: INTAKE_SHEET_TITLE } },
           { properties: { title: TX_SHEET_TITLE } },
           { properties: { title: STOCK_SHEET_TITLE } },
+          { properties: { title: PO_SHEET_TITLE } },
         ],
       }),
     }
@@ -241,6 +261,10 @@ export async function createPosSpreadsheet(
           {
             range: `${STOCK_SHEET_TITLE}!A1:I1`,
             values: [STOCK_HEADERS],
+          },
+          {
+            range: `'${PO_SHEET_TITLE}'!A1:L1`,
+            values: [PO_HEADERS],
           },
         ],
       }),
@@ -275,6 +299,9 @@ export async function ensurePosSheetsExist(
   }
   if (!sheetTitles.includes(STOCK_SHEET_TITLE)) {
     requests.push({ addSheet: { properties: { title: STOCK_SHEET_TITLE } } });
+  }
+  if (!sheetTitles.includes(PO_SHEET_TITLE)) {
+    requests.push({ addSheet: { properties: { title: PO_SHEET_TITLE } } });
   }
 
   if (requests.length > 0) {
@@ -330,6 +357,19 @@ function normalizeStockCategory(val: string | undefined): StockCategory {
     : 'Sparepart HP';
 }
 
+function normalizePoStatus(val: string | undefined): PurchaseOrderStatus {
+  const allowed: PurchaseOrderStatus[] = [
+    'Draft',
+    'Dipesan',
+    'Diterima Sebagian',
+    'Selesai',
+    'Dibatalkan',
+  ];
+  return allowed.includes(val as PurchaseOrderStatus)
+    ? (val as PurchaseOrderStatus)
+    : 'Draft';
+}
+
 function toSafeNumber(val: string | undefined): number {
   const num = Number(String(val ?? '0').replace(/[^0-9.-]/g, ''));
   return Number.isFinite(num) && num >= 0 ? num : 0;
@@ -343,6 +383,7 @@ export async function readPosDataFromSheet(
   intakes: IntakeRecord[];
   transactions: SavedTransaction[];
   stocks: StockItem[] | null;
+  purchaseOrders: PurchaseOrder[] | null;
 }> {
   const { info, sheetTitles } = await fetchSpreadsheetMetadata(
     accessToken,
@@ -359,9 +400,12 @@ export async function readPosDataFromSheet(
   if (sheetTitles.includes(STOCK_SHEET_TITLE)) {
     ranges.push(`${STOCK_SHEET_TITLE}!A2:I1000`);
   }
+  if (sheetTitles.includes(PO_SHEET_TITLE)) {
+    ranges.push(`'${PO_SHEET_TITLE}'!A2:L1000`);
+  }
 
   if (ranges.length === 0) {
-    return { info, intakes: [], transactions: [], stocks: null };
+    return { info, intakes: [], transactions: [], stocks: null, purchaseOrders: null };
   }
 
   const query = ranges
@@ -381,6 +425,9 @@ export async function readPosDataFromSheet(
   let intakes: IntakeRecord[] = [];
   let transactions: SavedTransaction[] = [];
   let stocks: StockItem[] | null = sheetTitles.includes(STOCK_SHEET_TITLE)
+    ? []
+    : null;
+  let purchaseOrders: PurchaseOrder[] | null = sheetTitles.includes(PO_SHEET_TITLE)
     ? []
     : null;
 
@@ -491,6 +538,43 @@ export async function readPosDataFromSheet(
               ? row[8]
               : new Date().toISOString(),
         }));
+    } else if (
+      rangeName.startsWith(PO_SHEET_TITLE) ||
+      rangeName.startsWith(`'${PO_SHEET_TITLE}'`)
+    ) {
+      purchaseOrders = rows
+        .filter((row) => row[1] || row[3])
+        .map((row, idx): PurchaseOrder => {
+          let parsedItems: PurchaseOrderItem[] = [];
+          if (row[9]) {
+            try {
+              const parsed = JSON.parse(row[9]);
+              if (Array.isArray(parsed)) {
+                parsedItems = parsed as PurchaseOrderItem[];
+              }
+            } catch {
+              parsedItems = [];
+            }
+          }
+
+          return {
+            id: row[0] || `sheet-po-${idx}-${Date.now()}`,
+            poNumber: row[1] || `DC-PO-${idx + 1}`,
+            createdAt:
+              row[2] && !Number.isNaN(Date.parse(row[2]))
+                ? row[2]
+                : new Date().toISOString(),
+            supplierName: row[3] || 'Supplier',
+            supplierPhone: row[4] || '',
+            expectedDate: row[5] || '',
+            status: normalizePoStatus(row[6]),
+            notes: row[7] || '',
+            items: parsedItems,
+            totalCost: toSafeNumber(row[10]),
+            receivedAt:
+              row[11] && !Number.isNaN(Date.parse(row[11])) ? row[11] : undefined,
+          };
+        });
     }
   }
 
@@ -499,6 +583,7 @@ export async function readPosDataFromSheet(
     intakes,
     transactions,
     stocks,
+    purchaseOrders,
   };
 }
 
@@ -507,7 +592,8 @@ export async function writePosDataToSheet(
   spreadsheetId: string,
   intakes: IntakeRecord[],
   transactions: SavedTransaction[],
-  stocks: StockItem[]
+  stocks: StockItem[],
+  purchaseOrders: PurchaseOrder[] = []
 ): Promise<LinkedSpreadsheet> {
   const info = await ensurePosSheetsExist(accessToken, spreadsheetId);
 
@@ -523,6 +609,7 @@ export async function writePosDataToSheet(
           `${INTAKE_SHEET_TITLE}!A1:O1000`,
           `${TX_SHEET_TITLE}!A1:Q1000`,
           `${STOCK_SHEET_TITLE}!A1:I1000`,
+          `'${PO_SHEET_TITLE}'!A1:L1000`,
         ],
       }),
     }
@@ -587,6 +674,24 @@ export async function writePosDataToSheet(
     ]),
   ];
 
+  const poRows = [
+    PO_HEADERS,
+    ...purchaseOrders.map((po) => [
+      po.id,
+      po.poNumber,
+      po.createdAt,
+      po.supplierName,
+      po.supplierPhone,
+      po.expectedDate,
+      po.status,
+      po.notes,
+      po.items.map((i) => `${i.name} (${i.receivedQty}/${i.qty}x)`).join('; '),
+      JSON.stringify(po.items),
+      po.totalCost,
+      po.receivedAt ?? '',
+    ]),
+  ];
+
   await sheetsFetch(
     `${SHEETS_API_BASE}/${encodeURIComponent(
       spreadsheetId
@@ -608,6 +713,10 @@ export async function writePosDataToSheet(
           {
             range: `${STOCK_SHEET_TITLE}!A1`,
             values: stockRows,
+          },
+          {
+            range: `'${PO_SHEET_TITLE}'!A1`,
+            values: poRows,
           },
         ],
       }),

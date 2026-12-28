@@ -1,0 +1,511 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'edie.pwo@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function getPlatformRequireApproval() {
+      return exists(/databases/$(database)/documents/settings/platform)
+        ? get(/databases/$(database)/documents/settings/platform).data.requireApproval == true
+        : true;
+    }
+
+    function isStoreMember(storeId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/stores/$(storeId)/members/$(request.auth.uid));
+    }
+
+    function isStoreAdmin(storeId) {
+      return isStoreMember(storeId)
+        && get(/databases/$(database)/documents/stores/$(storeId)/members/$(request.auth.uid)).data.role == 'admin_toko';
+    }
+
+    function isActiveStoreAdmin(storeId) {
+      return isStoreAdmin(storeId)
+        && get(/databases/$(database)/documents/stores/$(storeId)/members/$(request.auth.uid)).data.status == 'Aktif'
+        && exists(/databases/$(database)/documents/stores/$(storeId))
+        && get(/databases/$(database)/documents/stores/$(storeId)).data.status == 'Aktif';
+    }
+
+    function canOperateStore(storeId) {
+      return isSuperAdmin() || (
+        isVerifiedUser()
+        && exists(/databases/$(database)/documents/stores/$(storeId))
+        && get(/databases/$(database)/documents/stores/$(storeId)).data.status == 'Aktif'
+        && exists(/databases/$(database)/documents/stores/$(storeId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/stores/$(storeId)/members/$(request.auth.uid)).data.status == 'Aktif'
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll(['requireApproval', 'updatedAt'])
+        && data.keys().hasOnly(['requireApproval', 'updatedAt'])
+        && data.requireApproval is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'whatsapp', 'storeId', 'storeName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'whatsapp', 'storeId', 'storeName', 'role', 'status', 'inviteId', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.whatsapp is string && data.whatsapp.size() <= 24
+        && isValidId(data.storeId)
+        && data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 80
+        && data.role in ['super_admin', 'admin_toko', 'pengguna']
+        && data.status in ['Menunggu', 'Aktif', 'Diblokir']
+        && (!('inviteId' in data) || isValidId(data.inviteId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStore(data) {
+      return data.keys().hasAll(['name', 'ownerUid', 'ownerEmail', 'status', 'tagline', 'phone', 'address', 'defaultWarranty', 'receiptFooter', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'ownerUid', 'ownerEmail', 'status', 'tagline', 'phone', 'address', 'defaultWarranty', 'receiptFooter', 'planType', 'expiresAt', 'adminNote', 'sheetId', 'sheetTitle', 'sheetUrl', 'sheetLastSyncedAt', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && isValidId(data.ownerUid)
+        && data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 160
+        && data.status in ['Menunggu', 'Aktif', 'Diblokir']
+        && data.tagline is string && data.tagline.size() <= 120
+        && data.phone is string && data.phone.size() <= 30
+        && data.address is string && data.address.size() <= 240
+        && data.defaultWarranty is string && data.defaultWarranty.size() <= 40
+        && data.receiptFooter is string && data.receiptFooter.size() <= 240
+        && (!('planType' in data) || data.planType in ['7_days', '1_month', '3_months', '6_months', '12_months', 'unlimited'])
+        && (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp)
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 240))
+        && (!('sheetId' in data) || (data.sheetId is string && data.sheetId.size() <= 120))
+        && (!('sheetTitle' in data) || (data.sheetTitle is string && data.sheetTitle.size() <= 120))
+        && (!('sheetUrl' in data) || (data.sheetUrl is string && data.sheetUrl.size() <= 300))
+        && (!('sheetLastSyncedAt' in data) || (data.sheetLastSyncedAt is string && data.sheetLastSyncedAt.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStoreMember(data) {
+      return data.keys().hasAll(['uid', 'storeId', 'email', 'displayName', 'whatsapp', 'role', 'status', 'joinedAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'storeId', 'email', 'displayName', 'whatsapp', 'role', 'status', 'inviteId', 'joinedAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidId(data.storeId)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.whatsapp is string && data.whatsapp.size() <= 24
+        && data.role in ['admin_toko', 'pengguna']
+        && data.status in ['Aktif', 'Diblokir']
+        && (!('inviteId' in data) || isValidId(data.inviteId))
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemberInvite(data) {
+      return data.keys().hasAll(['storeId', 'storeName', 'ownerUid', 'email', 'displayName', 'whatsapp', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['storeId', 'storeName', 'ownerUid', 'email', 'displayName', 'whatsapp', 'role', 'status', 'claimedByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.storeId)
+        && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 80
+        && isValidId(data.ownerUid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.whatsapp is string && data.whatsapp.size() <= 24
+        && data.role == 'pengguna'
+        && data.status in ['Diundang', 'Dipakai', 'Dibatalkan']
+        && (!('claimedByUid' in data) || isValidId(data.claimedByUid))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIntake(data) {
+      return data.keys().hasAll(['storeId', 'ticketNo', 'receivedAt', 'customerName', 'customerPhone', 'deviceKind', 'deviceModel', 'serialOrImei', 'complaint', 'physicalCondition', 'accessories', 'estimatedCost', 'deposit', 'estimatedDone', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['storeId', 'ticketNo', 'receivedAt', 'customerName', 'customerPhone', 'deviceKind', 'deviceModel', 'serialOrImei', 'complaint', 'physicalCondition', 'accessories', 'estimatedCost', 'deposit', 'estimatedDone', 'status', 'updatedAt'])
+        && isValidId(data.storeId)
+        && data.ticketNo is string && data.ticketNo.size() >= 1 && data.ticketNo.size() <= 48
+        && data.receivedAt is string && data.receivedAt.size() <= 40
+        && data.customerName is string && data.customerName.size() <= 100
+        && data.customerPhone is string && data.customerPhone.size() <= 30
+        && data.deviceKind in ['HP', 'Laptop', 'Elektronik Lainnya']
+        && data.deviceModel is string && data.deviceModel.size() <= 120
+        && data.serialOrImei is string && data.serialOrImei.size() <= 64
+        && data.complaint is string && data.complaint.size() <= 400
+        && data.physicalCondition is string && data.physicalCondition.size() <= 240
+        && data.accessories is list && data.accessories.size() <= 20
+        && (data.accessories.size() == 0 || data.accessories[0] is string)
+        && data.estimatedCost is number && data.estimatedCost >= 0
+        && data.deposit is number && data.deposit >= 0
+        && data.estimatedDone is string && data.estimatedDone.size() <= 40
+        && data.status in ['Antri Cek', 'Sedang Dikerjakan', 'Menunggu Sparepart', 'Selesai', 'Sudah Diambil']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStock(data) {
+      return data.keys().hasAll(['storeId', 'sku', 'name', 'category', 'buyPrice', 'sellPrice', 'quantity', 'minStock', 'updatedAt'])
+        && data.keys().hasOnly(['storeId', 'sku', 'name', 'category', 'buyPrice', 'sellPrice', 'quantity', 'minStock', 'updatedAt'])
+        && isValidId(data.storeId)
+        && data.sku is string && data.sku.size() <= 40
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.category in ['Sparepart HP', 'Sparepart Laptop', 'Aksesoris', 'Elektronik & Lainnya']
+        && data.buyPrice is number && data.buyPrice >= 0
+        && data.sellPrice is number && data.sellPrice >= 0
+        && data.quantity is number && data.quantity >= 0
+        && data.minStock is number && data.minStock >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchaseOrder(data) {
+      return data.keys().hasAll(['storeId', 'poNumber', 'createdAt', 'supplierName', 'supplierPhone', 'expectedDate', 'status', 'notes', 'items', 'totalCost', 'updatedAt'])
+        && data.keys().hasOnly(['storeId', 'poNumber', 'createdAt', 'supplierName', 'supplierPhone', 'expectedDate', 'status', 'notes', 'items', 'totalCost', 'receivedAt', 'updatedAt'])
+        && isValidId(data.storeId)
+        && data.poNumber is string && data.poNumber.size() >= 1 && data.poNumber.size() <= 48
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && data.supplierName is string && data.supplierName.size() <= 120
+        && data.supplierPhone is string && data.supplierPhone.size() <= 30
+        && data.expectedDate is string && data.expectedDate.size() <= 40
+        && data.status in ['Draft', 'Dipesan', 'Diterima Sebagian', 'Selesai', 'Dibatalkan']
+        && data.notes is string && data.notes.size() <= 400
+        && data.items is list && data.items.size() <= 100
+        && (data.items.size() == 0 || data.items[0] is map)
+        && data.totalCost is number && data.totalCost >= 0
+        && (!('receivedAt' in data) || (data.receivedAt is string && data.receivedAt.size() <= 40))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['storeId', 'invoiceNo', 'createdAt', 'customerName', 'customerPhone', 'deviceKind', 'deviceDetail', 'warranty', 'paymentMethod', 'paymentStatus', 'items', 'subtotal', 'discount', 'total', 'paidAmount', 'remainingBalance', 'updatedAt'])
+        && data.keys().hasOnly(['storeId', 'invoiceNo', 'createdAt', 'customerName', 'customerPhone', 'deviceKind', 'deviceDetail', 'warranty', 'paymentMethod', 'paymentStatus', 'items', 'subtotal', 'discount', 'total', 'paidAmount', 'remainingBalance', 'updatedAt'])
+        && isValidId(data.storeId)
+        && data.invoiceNo is string && data.invoiceNo.size() >= 1 && data.invoiceNo.size() <= 48
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && data.customerName is string && data.customerName.size() <= 100
+        && data.customerPhone is string && data.customerPhone.size() <= 30
+        && data.deviceKind in ['HP', 'Laptop', 'Elektronik Lainnya']
+        && data.deviceDetail is string && data.deviceDetail.size() <= 240
+        && data.warranty is string && data.warranty.size() <= 40
+        && data.paymentMethod in ['Tunai', 'QRIS', 'Transfer']
+        && data.paymentStatus in ['Lunas', 'DP']
+        && data.items is list && data.items.size() <= 100
+        && (data.items.size() == 0 || data.items[0] is map)
+        && data.subtotal is number && data.subtotal >= 0
+        && data.discount is number && data.discount >= 0
+        && data.total is number && data.total >= 0
+        && data.paidAmount is number && data.paidAmount >= 0
+        && data.remainingBalance is number && data.remainingBalance >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Super admin registry (read-only from client; managed out-of-band)
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isSuperAdmin());
+      allow list, write: if false;
+    }
+
+    // Global platform settings (non-PII approval policy)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'platform' && isVerifiedUser();
+      allow list: if false;
+      allow create, update: if isSuperAdmin()
+        && isValidId(settingId)
+        && settingId == 'platform'
+        && isValidPlatformSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Private user profiles (PII protected)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidUserProfile(incoming())
+        && incoming().uid == uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          // Bootstrapped super_admin self-profile
+          (isSuperAdmin() && incoming().role == 'super_admin' && incoming().status == 'Aktif') ||
+          // Public store owner creating their own store atomically
+          (incoming().role == 'admin_toko'
+            && !('inviteId' in incoming())
+            && existsAfter(/databases/$(database)/documents/stores/$(incoming().storeId))
+            && getAfter(/databases/$(database)/documents/stores/$(incoming().storeId)).data.ownerUid == uid
+            && incoming().status == (getPlatformRequireApproval() ? 'Menunggu' : 'Aktif')) ||
+          // Invited employee joining atomically using a matching email invite
+          (incoming().role == 'pengguna'
+            && incoming().status == 'Aktif'
+            && ('inviteId' in incoming())
+            && exists(/databases/$(database)/documents/memberInvites/$(incoming().inviteId))
+            && get(/databases/$(database)/documents/memberInvites/$(incoming().inviteId)).data.email == request.auth.token.email
+            && get(/databases/$(database)/documents/memberInvites/$(incoming().inviteId)).data.storeId == incoming().storeId
+            && get(/databases/$(database)/documents/memberInvites/$(incoming().inviteId)).data.status == 'Diundang'
+            && getAfter(/databases/$(database)/documents/memberInvites/$(incoming().inviteId)).data.status == 'Dipakai')
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'role', 'storeName', 'displayName', 'whatsapp', 'updatedAt'])) ||
+          (isOwner(uid)
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().storeId == existing().storeId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'whatsapp', 'updatedAt']))
+        );
+      allow delete: if isSuperAdmin();
+    }
+
+    // Employee email invites created by admin_toko
+    match /memberInvites/{inviteId} {
+      allow get: if isValidId(inviteId) && isVerifiedUser() && (
+        isSuperAdmin() ||
+        existing().email == request.auth.token.email ||
+        existing().ownerUid == request.auth.uid
+      );
+      allow list: if isSuperAdmin() || (
+        isVerifiedUser() && (
+          resource.data.email == request.auth.token.email ||
+          resource.data.ownerUid == request.auth.uid
+        )
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidMemberInvite(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().role == 'pengguna'
+        && incoming().status == 'Diundang'
+        && !('claimedByUid' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isActiveStoreAdmin(incoming().storeId);
+      allow update: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidMemberInvite(incoming())
+        && incoming().storeId == existing().storeId
+        && incoming().storeName == existing().storeName
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().email == existing().email
+        && incoming().role == 'pengguna'
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().status == 'Diundang'
+            && incoming().status == 'Dipakai'
+            && existing().email == request.auth.token.email
+            && incoming().claimedByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedByUid', 'updatedAt'])) ||
+          ((isSuperAdmin() || isActiveStoreAdmin(existing().storeId))
+            && existing().status == 'Diundang'
+            && incoming().status == 'Dibatalkan'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if isValidId(inviteId) && (isSuperAdmin() || isActiveStoreAdmin(existing().storeId));
+    }
+
+    // Tenant stores & subcollections
+    match /stores/{storeId} {
+      allow get: if isValidId(storeId) && (isSuperAdmin() || isStoreMember(storeId));
+      allow list: if isSuperAdmin() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(storeId)
+        && isValidStore(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().ownerEmail == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().status == (getPlatformRequireApproval() ? 'Menunggu' : 'Aktif')
+        && !('planType' in incoming())
+        && !('expiresAt' in incoming())
+        && !('adminNote' in incoming())
+        && existsAfter(/databases/$(database)/documents/stores/$(storeId)/members/$(request.auth.uid));
+      allow update: if isVerifiedUser()
+        && isValidId(storeId)
+        && isValidStore(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'planType', 'expiresAt', 'adminNote', 'name', 'phone', 'updatedAt'])) ||
+          (isActiveStoreAdmin(storeId)
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tagline', 'phone', 'address', 'defaultWarranty', 'receiptFooter', 'sheetId', 'sheetTitle', 'sheetUrl', 'sheetLastSyncedAt', 'updatedAt']))
+        );
+      allow delete: if isValidId(storeId) && isSuperAdmin();
+
+      // Store Members (PII isolated to self, store admin, or super_admin)
+      match /members/{memberUid} {
+        allow get: if isValidId(storeId) && isValidId(memberUid) && (
+          isSuperAdmin() || isStoreAdmin(storeId) || isOwner(memberUid)
+        );
+        allow list: if isSuperAdmin() || isStoreAdmin(storeId);
+        allow create: if isVerifiedUser()
+          && isValidId(storeId)
+          && isValidId(memberUid)
+          && isValidStoreMember(incoming())
+          && incoming().uid == memberUid
+          && incoming().storeId == storeId
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            (memberUid == request.auth.uid
+              && incoming().role == 'admin_toko'
+              && incoming().status == 'Aktif'
+              && incoming().email == request.auth.token.email
+              && !('inviteId' in incoming())
+              && existsAfter(/databases/$(database)/documents/stores/$(storeId))
+              && getAfter(/databases/$(database)/documents/stores/$(storeId)).data.ownerUid == request.auth.uid) ||
+            (memberUid == request.auth.uid
+              && incoming().role == 'pengguna'
+              && incoming().status == 'Aktif'
+              && incoming().email == request.auth.token.email
+              && ('inviteId' in incoming())
+              && exists(/databases/$(database)/documents/memberInvites/$(incoming().inviteId))
+              && get(/databases/$(database)/documents/memberInvites/$(incoming().inviteId)).data.storeId == storeId
+              && get(/databases/$(database)/documents/memberInvites/$(incoming().inviteId)).data.email == request.auth.token.email
+              && get(/databases/$(database)/documents/memberInvites/$(incoming().inviteId)).data.status == 'Diundang'
+              && getAfter(/databases/$(database)/documents/memberInvites/$(incoming().inviteId)).data.status == 'Dipakai')
+          );
+        allow update: if isVerifiedUser()
+          && isValidId(storeId)
+          && isValidId(memberUid)
+          && isValidStoreMember(incoming())
+          && incoming().uid == existing().uid
+          && incoming().storeId == existing().storeId
+          && incoming().email == existing().email
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && (
+            (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'role', 'updatedAt'])) ||
+            (isActiveStoreAdmin(storeId)
+              && existing().role == 'pengguna'
+              && incoming().role == 'pengguna'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          );
+        allow delete: if isValidId(storeId) && isValidId(memberUid) && (
+          isSuperAdmin() || (isActiveStoreAdmin(storeId) && existing().role == 'pengguna')
+        );
+      }
+
+      // Service Intakes (terminal state 'Sudah Diambil' locked to store admin / super_admin)
+      match /intakes/{intakeId} {
+        allow get: if isValidId(storeId) && isValidId(intakeId) && canOperateStore(storeId);
+        allow list: if canOperateStore(storeId);
+        allow create: if isValidId(storeId)
+          && isValidId(intakeId)
+          && isValidIntake(incoming())
+          && incoming().storeId == storeId
+          && incoming().updatedAt == request.time
+          && canOperateStore(storeId);
+        allow update: if isValidId(storeId)
+          && isValidId(intakeId)
+          && isValidIntake(incoming())
+          && incoming().storeId == existing().storeId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['ticketNo', 'receivedAt', 'customerName', 'customerPhone', 'deviceKind', 'deviceModel', 'serialOrImei', 'complaint', 'physicalCondition', 'accessories', 'estimatedCost', 'deposit', 'estimatedDone', 'status', 'updatedAt'])
+          && (isSuperAdmin() || isActiveStoreAdmin(storeId) || (existing().status != 'Sudah Diambil' && canOperateStore(storeId)));
+        allow delete: if isValidId(storeId) && isValidId(intakeId) && (isSuperAdmin() || isActiveStoreAdmin(storeId));
+      }
+
+      // Stock Items
+      match /stocks/{stockId} {
+        allow get: if isValidId(storeId) && isValidId(stockId) && canOperateStore(storeId);
+        allow list: if canOperateStore(storeId);
+        allow create: if isValidId(storeId)
+          && isValidId(stockId)
+          && isValidStock(incoming())
+          && incoming().storeId == storeId
+          && incoming().updatedAt == request.time
+          && canOperateStore(storeId);
+        allow update: if isValidId(storeId)
+          && isValidId(stockId)
+          && isValidStock(incoming())
+          && incoming().storeId == existing().storeId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['sku', 'name', 'category', 'buyPrice', 'sellPrice', 'quantity', 'minStock', 'updatedAt'])
+          && canOperateStore(storeId);
+        allow delete: if isValidId(storeId) && isValidId(stockId) && (isSuperAdmin() || isActiveStoreAdmin(storeId));
+      }
+
+      // Purchase Orders (terminal state 'Dibatalkan' locked to store admin / super_admin)
+      match /purchaseOrders/{poId} {
+        allow get: if isValidId(storeId) && isValidId(poId) && canOperateStore(storeId);
+        allow list: if canOperateStore(storeId);
+        allow create: if isValidId(storeId)
+          && isValidId(poId)
+          && isValidPurchaseOrder(incoming())
+          && incoming().storeId == storeId
+          && incoming().updatedAt == request.time
+          && canOperateStore(storeId);
+        allow update: if isValidId(storeId)
+          && isValidId(poId)
+          && isValidPurchaseOrder(incoming())
+          && incoming().storeId == existing().storeId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['poNumber', 'createdAt', 'supplierName', 'supplierPhone', 'expectedDate', 'status', 'notes', 'items', 'totalCost', 'receivedAt', 'updatedAt'])
+          && (isSuperAdmin() || isActiveStoreAdmin(storeId) || (existing().status != 'Dibatalkan' && canOperateStore(storeId)));
+        allow delete: if isValidId(storeId) && isValidId(poId) && (isSuperAdmin() || isActiveStoreAdmin(storeId));
+      }
+
+      // Transactions (terminal state 'Lunas' locked against downgrade)
+      match /transactions/{txId} {
+        allow get: if isValidId(storeId) && isValidId(txId) && canOperateStore(storeId);
+        allow list: if canOperateStore(storeId);
+        allow create: if isValidId(storeId)
+          && isValidId(txId)
+          && isValidTransaction(incoming())
+          && incoming().storeId == storeId
+          && incoming().updatedAt == request.time
+          && canOperateStore(storeId);
+        allow update: if isValidId(storeId)
+          && isValidId(txId)
+          && isValidTransaction(incoming())
+          && incoming().storeId == existing().storeId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paidAmount', 'remainingBalance', 'updatedAt'])
+          && (isSuperAdmin() || (existing().paymentStatus != 'Lunas' && canOperateStore(storeId)));
+        allow delete: if isValidId(storeId) && isValidId(txId) && (isSuperAdmin() || isActiveStoreAdmin(storeId));
+      }
+    }
+  }
+}

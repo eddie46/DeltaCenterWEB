@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react';
-import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -14,21 +13,28 @@ import {
   Unlink,
   X,
 } from 'lucide-react';
-import type { LinkedSpreadsheet } from '../types/pos';
+import type { LinkedSpreadsheet, PosActiveUser } from '../types/pos';
 import { extractSpreadsheetId } from '../lib/googleSheets';
 
 export type PendingSheetAction =
   | { type: 'create'; title: string }
-  | { type: 'push'; intakeCount: number; stockCount: number; txCount: number }
+  | {
+      type: 'push';
+      intakeCount: number;
+      stockCount: number;
+      poCount: number;
+      txCount: number;
+    }
   | { type: 'pull' };
 
 interface PosSheetsBarProps {
-  user: User;
+  user: PosActiveUser;
   hasAccessToken: boolean;
   linkedSheet: LinkedSpreadsheet | null;
   hasUnsyncedChanges: boolean;
   intakeCount: number;
   stockCount: number;
+  poCount: number;
   txCount: number;
   isBusy: boolean;
   syncNotice: string | null;
@@ -49,6 +55,7 @@ export function PosSheetsBar({
   hasUnsyncedChanges,
   intakeCount,
   stockCount,
+  poCount,
   txCount,
   isBusy,
   syncNotice,
@@ -281,6 +288,7 @@ export function PosSheetsBar({
                       type: 'push',
                       intakeCount,
                       stockCount,
+                      poCount,
                       txCount,
                     })
                   }
@@ -415,13 +423,16 @@ export function PosSheetsBar({
                       {pendingAction.stockCount} baris data Stok Sparepart
                     </li>
                     <li className="tabular-nums">
+                      {pendingAction.poCount} baris data Purchase Order (PO)
+                    </li>
+                    <li className="tabular-nums">
                       {pendingAction.txCount} baris Riwayat Transaksi Kasir
                     </li>
                   </ul>
                 </>
               ) : (
                 <p>
-                  Data Penerimaan Service, Stok, dan Riwayat Transaksi yang tampil di browser ini akan diganti dengan data terbaru dari spreadsheet{' '}
+                  Data Penerimaan Service, Stok, Purchase Order (PO), dan Riwayat Transaksi yang tampil di browser ini akan diganti dengan data terbaru dari spreadsheet{' '}
                   <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
                     &ldquo;{linkedSheet?.title}&rdquo;
                   </strong>

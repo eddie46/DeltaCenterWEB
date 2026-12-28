@@ -88,3 +88,58 @@ export interface LinkedSpreadsheet {
   url: string;
   lastSyncedAt?: string;
 }
+
+export type PurchaseOrderStatus =
+  | 'Draft'
+  | 'Dipesan'
+  | 'Diterima Sebagian'
+  | 'Selesai'
+  | 'Dibatalkan';
+
+export interface PurchaseOrderItem {
+  id: string;
+  stockItemId?: string;
+  sku?: string;
+  name: string;
+  category: StockCategory;
+  qty: number;
+  receivedQty: number;
+  unitCost: number;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  poNumber: string;
+  createdAt: string;
+  supplierName: string;
+  supplierPhone: string;
+  expectedDate: string;
+  status: PurchaseOrderStatus;
+  notes: string;
+  items: PurchaseOrderItem[];
+  totalCost: number;
+  receivedAt?: string;
+}
+
+export type UserRole = 'super_admin' | 'admin_toko' | 'pengguna';
+export type AccountStatus = 'Menunggu' | 'Aktif' | 'Diblokir';
+export type StorePlanType =
+  | '7_days'
+  | '1_month'
+  | '3_months'
+  | '6_months'
+  | '12_months'
+  | 'unlimited';
+
+export interface PosActiveUser {
+  uid?: string;
+  storeId?: string;
+  displayName: string | null;
+  username?: string | null;
+  email: string | null;
+  whatsapp?: string | null;
+  branch?: string | null;
+  role?: UserRole;
+  photoURL: string | null;
+  authType: 'admin' | 'user' | 'firebase';
+}

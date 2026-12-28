@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import type { User } from 'firebase/auth';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   Boxes,
   Check,
   CheckCircle2,
+  ClipboardList,
   Copy,
   Download,
+  FileSpreadsheet,
   History,
   Loader2,
   Minus,
@@ -21,11 +23,20 @@ import {
 } from 'lucide-react';
 import { trackEvent } from '../lib/analytics';
 import {
+  auth,
+  resolvePosAccount,
+  saveStoreProfileSettings,
+  saveStoreSheetLink,
+  signOutPos,
+  subscribePosAuth,
+  type DbStore,
+  type ResolvedAccountState,
+} from '../lib/firebaseDb';
+import {
   clearAccessToken,
+  getAccessToken,
   getRememberMePreference,
   googleSignIn,
-  initPosAuth,
-  logoutPos,
 } from '../lib/googleAuth';
 import {
   createPosSpreadsheet,
@@ -40,13 +51,17 @@ import type {
   LinkedSpreadsheet,
   PaymentMethod,
   PaymentStatus,
+  PosActiveUser,
   PosShopSettings,
+  PurchaseOrder,
   SavedTransaction,
+  StockCategory,
   StockItem,
 } from '../types/pos';
 import { PosAuthGate } from './PosAuthGate';
 import { PosBerandaView, type PosSection } from './PosBerandaView';
 import { PosIntakeTab } from './PosIntakeTab';
+import { PosPurchaseOrderTab } from './PosPurchaseOrderTab';
 import { PosSettingsTab } from './PosSettingsTab';
 import { PosStockTab } from './PosStockTab';
 
@@ -71,7 +86,19 @@ interface CatalogService {
 const STORAGE_TX_KEY = 'delta_pos_transactions_v1';
 const STORAGE_INTAKE_KEY = 'delta_pos_intake_v1';
 const STORAGE_STOCK_KEY = 'delta_pos_stock_v1';
+const STORAGE_PO_KEY = 'delta_pos_po_v1';
 const STORAGE_SETTINGS_KEY = 'delta_pos_settings_v1';
+
+function getBranchStorageScope(user: PosActiveUser | null): string {
+  if (!user || user.authType === 'admin') return 'default';
+  const raw = (user.branch || user.username || user.email || 'default').toLowerCase();
+  const slug = raw.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  return slug || 'default';
+}
+
+function getScopedKey(baseKey: string, scope: string): string {
+  return scope === 'default' ? baseKey : `${baseKey}__${scope}`;
+}
 
 const DEFAULT_SHOP_SETTINGS: PosShopSettings = {
   shopName: 'Delta Center',
@@ -140,40 +167,52 @@ const DEFAULT_STOCK_ITEMS: StockItem[] = [
   },
 ];
 
-function getSheetStorageKey(email: string | null | undefined): string {
-  return `delta_pos_linked_sheet_${(email || 'default').toLowerCase()}`;
-}
-
-function loadLinkedSheet(email: string | null | undefined): LinkedSpreadsheet | null {
+function parseReadableCloudError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  let detail = raw;
   try {
-    const raw = localStorage.getItem(getSheetStorageKey(email));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as LinkedSpreadsheet;
-    return parsed?.id ? parsed : null;
+    const parsed = JSON.parse(raw) as { error?: string };
+    if (parsed?.error) detail = parsed.error;
   } catch {
-    return null;
+    // Plain error message
   }
+  const lower = detail.toLowerCase();
+  if (lower.includes('permission') || lower.includes('missing or insufficient')) {
+    return 'Akses ditolak. Hanya Admin Toko yang dapat menghapus atau mengubah data terkunci.';
+  }
+  if (lower.includes('quota') || lower.includes('resource-exhausted')) {
+    return 'Batas kuota harian database cloud tercapai sementara. Coba lagi nanti.';
+  }
+  return fallback;
 }
 
-function saveLinkedSheet(
-  email: string | null | undefined,
-  sheet: LinkedSpreadsheet | null
-): void {
-  try {
-    const key = getSheetStorageKey(email);
-    if (!sheet) {
-      localStorage.removeItem(key);
-    } else {
-      localStorage.setItem(key, JSON.stringify(sheet));
-    }
-  } catch {
-    // Abaikan jika storage dibatasi
-  }
+function storeToLinkedSheet(store: DbStore | null): LinkedSpreadsheet | null {
+  if (!store?.sheetId) return null;
+  return {
+    id: store.sheetId,
+    title: store.sheetTitle || 'Google Sheets Toko',
+    url:
+      store.sheetUrl ||
+      `https://docs.google.com/spreadsheets/d/${store.sheetId}/edit`,
+    lastSyncedAt: store.sheetLastSyncedAt || undefined,
+  };
 }
 
-function loadIntakeRecords(): IntakeRecord[] {
+function storeToShopSettings(store: DbStore): PosShopSettings {
+  return {
+    shopName: store.name || DEFAULT_SHOP_SETTINGS.shopName,
+    tagline: store.tagline || DEFAULT_SHOP_SETTINGS.tagline,
+    phone: store.phone || '',
+    address: store.address || '',
+    defaultWarranty: store.defaultWarranty || DEFAULT_SHOP_SETTINGS.defaultWarranty,
+    receiptFooter:
+      store.receiptFooter || DEFAULT_SHOP_SETTINGS.receiptFooter,
+  };
+}
+
+function loadIntakeRecords(scope = 'default'): IntakeRecord[] {
   try {
-    const raw = localStorage.getItem(STORAGE_INTAKE_KEY);
+    const raw = localStorage.getItem(getScopedKey(STORAGE_INTAKE_KEY, scope));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as IntakeRecord[]) : [];
@@ -182,25 +221,57 @@ function loadIntakeRecords(): IntakeRecord[] {
   }
 }
 
-function loadStockItems(): StockItem[] {
+function loadStockItems(scope = 'default'): StockItem[] {
   try {
-    const raw = localStorage.getItem(STORAGE_STOCK_KEY);
-    if (!raw) return DEFAULT_STOCK_ITEMS;
+    const raw = localStorage.getItem(getScopedKey(STORAGE_STOCK_KEY, scope));
+    if (!raw) return scope === 'default' ? DEFAULT_STOCK_ITEMS : [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as StockItem[]) : DEFAULT_STOCK_ITEMS;
+    return Array.isArray(parsed)
+      ? (parsed as StockItem[])
+      : scope === 'default'
+        ? DEFAULT_STOCK_ITEMS
+        : [];
   } catch {
-    return DEFAULT_STOCK_ITEMS;
+    return scope === 'default' ? DEFAULT_STOCK_ITEMS : [];
   }
 }
 
-function loadShopSettings(): PosShopSettings {
+function loadPurchaseOrders(scope = 'default'): PurchaseOrder[] {
   try {
-    const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
-    if (!raw) return DEFAULT_SHOP_SETTINGS;
-    const parsed = JSON.parse(raw) as Partial<PosShopSettings>;
-    return { ...DEFAULT_SHOP_SETTINGS, ...parsed };
+    const raw = localStorage.getItem(getScopedKey(STORAGE_PO_KEY, scope));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as PurchaseOrder[]) : [];
   } catch {
-    return DEFAULT_SHOP_SETTINGS;
+    return [];
+  }
+}
+
+function generateAutoSku(category: StockCategory): string {
+  const prefix =
+    category === 'Sparepart HP'
+      ? 'HP'
+      : category === 'Sparepart Laptop'
+        ? 'LT'
+        : category === 'Aksesoris'
+          ? 'AKS'
+          : 'ELK';
+  const seq = String(Math.floor(100 + Math.random() * 900));
+  return `${prefix}-${seq}`;
+}
+
+function loadShopSettings(scope = 'default', branchLabel?: string | null): PosShopSettings {
+  const fallback: PosShopSettings =
+    scope === 'default' || !branchLabel
+      ? DEFAULT_SHOP_SETTINGS
+      : { ...DEFAULT_SHOP_SETTINGS, shopName: branchLabel };
+  try {
+    const raw = localStorage.getItem(getScopedKey(STORAGE_SETTINGS_KEY, scope));
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<PosShopSettings>;
+    return { ...fallback, ...parsed };
+  } catch {
+    return fallback;
   }
 }
 
@@ -250,9 +321,9 @@ function generateInvoiceNumber(): string {
   return `DC-${y}${m}${d}-${seq}`;
 }
 
-function loadTransactions(): SavedTransaction[] {
+function loadTransactions(scope = 'default'): SavedTransaction[] {
   try {
-    const raw = localStorage.getItem(STORAGE_TX_KEY);
+    const raw = localStorage.getItem(getScopedKey(STORAGE_TX_KEY, scope));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as SavedTransaction[]) : [];
@@ -266,15 +337,40 @@ interface PosTechnicianViewProps {
 }
 
 export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
-  // Google Auth & Google Sheets state
+  // Firebase Auth & Store Registry state
   const [authReady, setAuthReady] = useState(false);
-  const [user, setUser] = useState<User | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [accountState, setAccountState] = useState<ResolvedAccountState>({
+    kind: 'signed_out',
+  });
+  const [activeStore, setActiveStore] = useState<DbStore | null>(null);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const resolveSeqRef = useRef(0);
+
+  // Per-store Google Sheets OAuth state (token is strictly IN-MEMORY only)
+  const [accessToken, setAccessToken] = useState<string | null>(() => getAccessToken());
   const [linkedSheet, setLinkedSheet] = useState<LinkedSpreadsheet | null>(null);
   const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false);
   const [isSheetBusy, setIsSheetBusy] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+
+  const user = useMemo<PosActiveUser | null>(() => {
+    if (accountState.kind !== 'ready') return null;
+    const { user: fbUser, profile, store } = accountState;
+    return {
+      uid: fbUser.uid,
+      storeId: store?.id ?? profile.storeId,
+      displayName: profile.displayName || fbUser.displayName,
+      email: profile.email || fbUser.email,
+      photoURL: fbUser.photoURL,
+      role: profile.role,
+      status: profile.status,
+      branch: store?.name ?? (profile.role === 'super_admin' ? 'Pusat (Penyedia POS)' : profile.storeName),
+      authType: 'firebase',
+    };
+  }, [accountState]);
+
+  const activeStoreId = activeStore?.id ?? null;
 
   const [activeSection, setActiveSection] = useState<PosSection>('beranda');
   const [shopSettings, setShopSettings] = useState<PosShopSettings>(loadShopSettings);
@@ -316,52 +412,235 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('Lunas');
   const [paidInput, setPaidInput] = useState('50000');
 
-  // Intake, Stock, History & feedback
-  const [intakeRecords, setIntakeRecords] = useState<IntakeRecord[]>(loadIntakeRecords);
-  const [stockItems, setStockItems] = useState<StockItem[]>(loadStockItems);
-  const [transactions, setTransactions] = useState<SavedTransaction[]>(loadTransactions);
+  // Intake, Stock, PO, History & feedback
+  const [intakeRecords, setIntakeRecords] = useState<IntakeRecord[]>([]);
+  const [stockItems, setStockItems] = useState<StockItem[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [transactions, setTransactions] = useState<SavedTransaction[]>([]);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
+  // Refs keep synchronous snapshots for StrictMode-safe cloud diff writes
+  const intakeRef = useRef<IntakeRecord[]>(intakeRecords);
+  const stockRef = useRef<StockItem[]>(stockItems);
+  const poRef = useRef<PurchaseOrder[]>(purchaseOrders);
+  const txRef = useRef<SavedTransaction[]>(transactions);
+
   useEffect(() => {
-    const unsubscribe = initPosAuth((nextUser, token) => {
-      setUser(nextUser);
-      setAccessToken(token);
-      setLinkedSheet(nextUser ? loadLinkedSheet(nextUser.email) : null);
-      setAuthReady(true);
+    intakeRef.current = intakeRecords;
+  }, [intakeRecords]);
+  useEffect(() => {
+    stockRef.current = stockItems;
+  }, [stockItems]);
+  useEffect(() => {
+    poRef.current = purchaseOrders;
+  }, [purchaseOrders]);
+  useEffect(() => {
+    txRef.current = transactions;
+  }, [transactions]);
+
+  const applyResolvedState = (next: ResolvedAccountState) => {
+    setAccountState(next);
+    if (next.kind === 'ready') {
+      setActiveStore(next.store);
+      setCloudError(null);
+      if (next.profile.role === 'super_admin') {
+        setLinkedSheet(null);
+        setActiveSection('pengaturan');
+      } else if (next.store) {
+        const mapped = storeToShopSettings(next.store);
+        setShopSettings(mapped);
+        setWarranty(mapped.defaultWarranty);
+        setLinkedSheet(storeToLinkedSheet(next.store));
+      }
+      setAccessToken(getAccessToken());
+      trackEvent(
+        'outbound_click',
+        next.profile.role === 'super_admin'
+          ? 'POS Login Super Admin'
+          : next.profile.role === 'admin_toko'
+            ? 'POS Login Admin Toko'
+            : 'POS Login Karyawan'
+      );
+    } else {
+      setActiveStore(null);
+      setLinkedSheet(null);
+      if (next.kind === 'signed_out') {
+        clearAccessToken();
+        setAccessToken(null);
+        setCloudError(null);
+      }
+    }
+  };
+
+  const refreshAccount = async () => {
+    const seq = ++resolveSeqRef.current;
+    const fbUser = auth.currentUser;
+    if (!fbUser) {
+      if (seq === resolveSeqRef.current) {
+        applyResolvedState({ kind: 'signed_out' });
+        setAuthReady(true);
+      }
+      return;
+    }
+    try {
+      const next = await resolvePosAccount(fbUser);
+      if (seq === resolveSeqRef.current) {
+        applyResolvedState(next);
+      }
+    } catch (err: unknown) {
+      if (seq === resolveSeqRef.current) {
+        setCloudError(
+          parseReadableCloudError(
+            err,
+            'Gagal memuat data akun dari database cloud.'
+          )
+        );
+      }
+    } finally {
+      if (seq === resolveSeqRef.current) {
+        setAuthReady(true);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const unsubscribe = subscribePosAuth((fbUser) => {
+      const seq = ++resolveSeqRef.current;
+      if (!fbUser) {
+        setAccountState({ kind: 'signed_out' });
+        setActiveStore(null);
+        setAuthReady(true);
+        return;
+      }
+      void (async () => {
+        try {
+          const next = await resolvePosAccount(fbUser);
+          if (seq === resolveSeqRef.current) {
+            applyResolvedState(next);
+          }
+        } catch (err: unknown) {
+          if (seq === resolveSeqRef.current) {
+            setCloudError(
+              parseReadableCloudError(
+                err,
+                'Gagal memverifikasi akun di database cloud.'
+              )
+            );
+          }
+        } finally {
+          if (seq === resolveSeqRef.current) {
+            setAuthReady(true);
+          }
+        }
+      })();
     });
     return unsubscribe;
   }, []);
 
+  const loadedScopeRef = useRef<string | null>(null);
+  const localScopeKey =
+    accountState.kind === 'ready' && accountState.profile.role !== 'super_admin' && activeStoreId
+      ? `store_${activeStoreId}`
+      : null;
+
+  // Load cached store POS data from localStorage (primary store backup lives in store's own Google Sheet)
   useEffect(() => {
+    if (!localScopeKey) {
+      loadedScopeRef.current = null;
+      return;
+    }
+    if (loadedScopeRef.current === localScopeKey) return;
+
+    const localTx = loadTransactions(localScopeKey);
+    const localIn = loadIntakeRecords(localScopeKey);
+    const localSt = loadStockItems(localScopeKey);
+    const localPo = loadPurchaseOrders(localScopeKey);
+    setTransactions(localTx);
+    setIntakeRecords(localIn);
+    setStockItems(localSt);
+    setPurchaseOrders(localPo);
+    intakeRef.current = localIn;
+    stockRef.current = localSt;
+    poRef.current = localPo;
+    txRef.current = localTx;
+    setHasUnsyncedChanges(false);
+    loadedScopeRef.current = localScopeKey;
+  }, [localScopeKey]);
+
+  // Persist local browser cache per storeId (zero operational writes to provider Firestore)
+  useEffect(() => {
+    if (!localScopeKey || loadedScopeRef.current !== localScopeKey) return;
     try {
-      localStorage.setItem(STORAGE_TX_KEY, JSON.stringify(transactions));
+      localStorage.setItem(getScopedKey(STORAGE_TX_KEY, localScopeKey), JSON.stringify(transactions));
     } catch {
       // Abaikan jika storage dibatasi
     }
-  }, [transactions]);
+  }, [transactions, localScopeKey]);
 
   useEffect(() => {
+    if (!localScopeKey || loadedScopeRef.current !== localScopeKey) return;
     try {
-      localStorage.setItem(STORAGE_INTAKE_KEY, JSON.stringify(intakeRecords));
+      localStorage.setItem(getScopedKey(STORAGE_INTAKE_KEY, localScopeKey), JSON.stringify(intakeRecords));
     } catch {
       // Abaikan jika storage dibatasi
     }
-  }, [intakeRecords]);
+  }, [intakeRecords, localScopeKey]);
 
   useEffect(() => {
+    if (!localScopeKey || loadedScopeRef.current !== localScopeKey) return;
     try {
-      localStorage.setItem(STORAGE_STOCK_KEY, JSON.stringify(stockItems));
+      localStorage.setItem(getScopedKey(STORAGE_STOCK_KEY, localScopeKey), JSON.stringify(stockItems));
     } catch {
       // Abaikan jika storage dibatasi
     }
-  }, [stockItems]);
+  }, [stockItems, localScopeKey]);
+
+  useEffect(() => {
+    if (!localScopeKey || loadedScopeRef.current !== localScopeKey) return;
+    try {
+      localStorage.setItem(getScopedKey(STORAGE_PO_KEY, localScopeKey), JSON.stringify(purchaseOrders));
+    } catch {
+      // Abaikan jika storage dibatasi
+    }
+  }, [purchaseOrders, localScopeKey]);
+
+  const handleAccountUpdated = (next: ResolvedAccountState) => {
+    resolveSeqRef.current += 1;
+    applyResolvedState(next);
+    setAuthReady(true);
+  };
 
   const handleSaveShopSettings = (next: PosShopSettings) => {
     setShopSettings(next);
     setWarranty(next.defaultWarranty);
+    if (activeStoreId) {
+      setActiveStore((prev) =>
+        prev
+          ? {
+              ...prev,
+              name: next.shopName,
+              tagline: next.tagline,
+              phone: next.phone,
+              address: next.address,
+              defaultWarranty: next.defaultWarranty,
+              receiptFooter: next.receiptFooter,
+            }
+          : prev
+      );
+      setCloudError(null);
+      void saveStoreProfileSettings(activeStoreId, next).catch((err: unknown) => {
+        setCloudError(
+          parseReadableCloudError(
+            err,
+            'Gagal menyimpan pengaturan toko ke database cloud.'
+          )
+        );
+      });
+      return;
+    }
     try {
-      localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(next));
+      localStorage.setItem(getScopedKey(STORAGE_SETTINGS_KEY, 'default'), JSON.stringify(next));
     } catch {
       // Abaikan jika storage dibatasi
     }
@@ -373,6 +652,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
       shopSettings,
       intakeRecords,
       stockItems,
+      purchaseOrders,
       transactions,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
@@ -401,22 +681,29 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     );
   };
 
-  const handleSignedIn = (
-    signedInUser: User,
-    token: string | null,
-    method: 'google' | 'email-login' | 'email-signup' = 'google'
-  ) => {
-    setUser(signedInUser);
-    setAccessToken(token);
-    setLinkedSheet(loadLinkedSheet(signedInUser.email));
-    setSyncError(null);
-    const eventLabel =
-      method === 'email-signup'
-        ? 'POS Daftar Email'
-        : method === 'email-login'
-          ? 'POS Login Email'
-          : 'POS Login Google';
-    trackEvent('outbound_click', eventLabel);
+  const persistStoreSheetMeta = async (sheet: LinkedSpreadsheet | null) => {
+    if (!activeStoreId || user?.role !== 'admin_toko') return;
+    try {
+      await saveStoreSheetLink(activeStoreId, sheet);
+      setActiveStore((prev) =>
+        prev
+          ? {
+              ...prev,
+              sheetId: sheet?.id ?? '',
+              sheetTitle: sheet?.title ?? '',
+              sheetUrl: sheet?.url ?? '',
+              sheetLastSyncedAt: sheet?.lastSyncedAt ?? '',
+            }
+          : prev
+      );
+    } catch (err: unknown) {
+      setCloudError(
+        parseReadableCloudError(
+          err,
+          'Sheet terhubung, tetapi gagal menyimpan tautan Sheet ke profil toko.'
+        )
+      );
+    }
   };
 
   const handleReconnectSheets = async () => {
@@ -424,10 +711,8 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     setSyncError(null);
     try {
       const result = await googleSignIn(getRememberMePreference(), true);
-      setUser(result.user);
       setAccessToken(result.accessToken);
-      setLinkedSheet(loadLinkedSheet(result.user.email));
-      showSyncNotice('Koneksi Google Sheets aktif kembali.');
+      showSyncNotice('Koneksi Google Sheets aktif. Anda siap memuat atau menyimpan data toko.');
     } catch (err: unknown) {
       handleSheetsError(err);
     } finally {
@@ -440,20 +725,29 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     setIsSheetBusy(true);
     setSyncError(null);
     try {
-      let info = await createPosSpreadsheet(accessToken, title);
-      if (intakeRecords.length > 0 || transactions.length > 0 || stockItems.length > 0) {
+      const sheetTitle = shopSettings.shopName
+        ? `${shopSettings.shopName} — Data POS`
+        : title;
+      let info = await createPosSpreadsheet(accessToken, sheetTitle);
+      if (
+        intakeRef.current.length > 0 ||
+        txRef.current.length > 0 ||
+        stockRef.current.length > 0 ||
+        poRef.current.length > 0
+      ) {
         info = await writePosDataToSheet(
           accessToken,
           info.id,
-          intakeRecords,
-          transactions,
-          stockItems
+          intakeRef.current,
+          txRef.current,
+          stockRef.current,
+          poRef.current
         );
       }
       setLinkedSheet(info);
-      saveLinkedSheet(user.email, info);
       setHasUnsyncedChanges(false);
-      showSyncNotice(`Spreadsheet "${info.title}" berhasil dibuat & disinkronkan.`);
+      await persistStoreSheetMeta(info);
+      showSyncNotice(`Spreadsheet "${info.title}" berhasil dibuat & terhubung ke toko Anda.`);
       trackEvent('outbound_click', 'POS Buat Google Sheet');
     } catch (err: unknown) {
       handleSheetsError(err);
@@ -469,27 +763,39 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     try {
       const result = await readPosDataFromSheet(accessToken, spreadsheetId);
       setLinkedSheet(result.info);
-      saveLinkedSheet(user.email, result.info);
+      await persistStoreSheetMeta(result.info);
+
       const hasRemoteData =
         result.intakes.length > 0 ||
         result.transactions.length > 0 ||
-        (result.stocks !== null && result.stocks.length > 0);
+        (result.stocks !== null && result.stocks.length > 0) ||
+        (result.purchaseOrders !== null && result.purchaseOrders.length > 0);
       if (hasRemoteData) {
         setIntakeRecords(result.intakes);
         setTransactions(result.transactions);
+        intakeRef.current = result.intakes;
+        txRef.current = result.transactions;
         if (result.stocks !== null) {
           setStockItems(result.stocks);
+          stockRef.current = result.stocks;
+        }
+        if (result.purchaseOrders !== null) {
+          setPurchaseOrders(result.purchaseOrders);
+          poRef.current = result.purchaseOrders;
         }
         setHasUnsyncedChanges(false);
         showSyncNotice(
-          `Terhubung ke "${result.info.title}" (${result.intakes.length} service, ${result.stocks?.length ?? stockItems.length} stok, ${result.transactions.length} transaksi).`
+          `Terhubung ke "${result.info.title}" (${result.intakes.length} service, ${result.stocks?.length ?? stockRef.current.length} stok, ${result.purchaseOrders?.length ?? poRef.current.length} PO, ${result.transactions.length} transaksi).`
         );
       } else {
         setHasUnsyncedChanges(
-          intakeRecords.length > 0 || transactions.length > 0 || stockItems.length > 0
+          intakeRef.current.length > 0 ||
+            txRef.current.length > 0 ||
+            stockRef.current.length > 0 ||
+            poRef.current.length > 0
         );
         showSyncNotice(
-          `Terhubung ke "${result.info.title}". Klik "Simpan ke Sheets" untuk menulis data POS.`
+          `Terhubung ke "${result.info.title}". Klik "Simpan ke Sheets" untuk menulis data POS toko.`
         );
       }
     } catch (err: unknown) {
@@ -506,15 +812,22 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     try {
       const result = await readPosDataFromSheet(accessToken, linkedSheet.id);
       setLinkedSheet(result.info);
-      saveLinkedSheet(user.email, result.info);
+      await persistStoreSheetMeta(result.info);
       setIntakeRecords(result.intakes);
       setTransactions(result.transactions);
+      intakeRef.current = result.intakes;
+      txRef.current = result.transactions;
       if (result.stocks !== null) {
         setStockItems(result.stocks);
+        stockRef.current = result.stocks;
+      }
+      if (result.purchaseOrders !== null) {
+        setPurchaseOrders(result.purchaseOrders);
+        poRef.current = result.purchaseOrders;
       }
       setHasUnsyncedChanges(false);
       showSyncNotice(
-        `Dimuat dari Sheets: ${result.intakes.length} service, ${result.stocks?.length ?? stockItems.length} stok, ${result.transactions.length} transaksi.`
+        `Dimuat dari Sheets: ${result.intakes.length} service, ${result.stocks?.length ?? stockRef.current.length} stok, ${result.purchaseOrders?.length ?? poRef.current.length} PO, ${result.transactions.length} transaksi.`
       );
     } catch (err: unknown) {
       handleSheetsError(err);
@@ -531,15 +844,16 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
       const updatedInfo = await writePosDataToSheet(
         accessToken,
         linkedSheet.id,
-        intakeRecords,
-        transactions,
-        stockItems
+        intakeRef.current,
+        txRef.current,
+        stockRef.current,
+        poRef.current
       );
       setLinkedSheet(updatedInfo);
-      saveLinkedSheet(user.email, updatedInfo);
       setHasUnsyncedChanges(false);
+      await persistStoreSheetMeta(updatedInfo);
       showSyncNotice(
-        `Tersimpan ke "${updatedInfo.title}" (${intakeRecords.length} service, ${stockItems.length} stok, ${transactions.length} transaksi).`
+        `Tersimpan ke "${updatedInfo.title}" (${intakeRef.current.length} service, ${stockRef.current.length} stok, ${poRef.current.length} PO, ${txRef.current.length} transaksi).`
       );
     } catch (err: unknown) {
       handleSheetsError(err);
@@ -549,28 +863,44 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   };
 
   const handleUnlinkSheet = () => {
-    if (user) {
-      saveLinkedSheet(user.email, null);
-    }
     setLinkedSheet(null);
+    setHasUnsyncedChanges(false);
     setSyncError(null);
     setSyncNotice(null);
+    void persistStoreSheetMeta(null);
   };
 
   const handleLogout = async () => {
-    await logoutPos();
-    setUser(null);
+    resolveSeqRef.current += 1;
+    clearAccessToken();
+    await signOutPos();
+    setAccountState({ kind: 'signed_out' });
+    setActiveStore(null);
     setAccessToken(null);
     setLinkedSheet(null);
-    setSyncError(null);
+    setHasUnsyncedChanges(false);
     setSyncNotice(null);
+    setSyncError(null);
+    setIntakeRecords([]);
+    setStockItems([]);
+    setPurchaseOrders([]);
+    setTransactions([]);
+    intakeRef.current = [];
+    stockRef.current = [];
+    poRef.current = [];
+    txRef.current = [];
+    loadedScopeRef.current = null;
+    setCloudError(null);
     setActiveSection('beranda');
   };
 
   const handleIntakeRecordsChange = (
     updater: (prev: IntakeRecord[]) => IntakeRecord[]
   ) => {
-    setIntakeRecords(updater);
+    const prev = intakeRef.current;
+    const next = updater(prev);
+    intakeRef.current = next;
+    setIntakeRecords(next);
     if (linkedSheet) {
       setHasUnsyncedChanges(true);
     }
@@ -579,7 +909,102 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   const handleStockItemsChange = (
     updater: (prev: StockItem[]) => StockItem[]
   ) => {
-    setStockItems(updater);
+    const prev = stockRef.current;
+    const next = updater(prev);
+    stockRef.current = next;
+    setStockItems(next);
+    if (linkedSheet) {
+      setHasUnsyncedChanges(true);
+    }
+  };
+
+  const handlePurchaseOrdersChange = (
+    updater: (prev: PurchaseOrder[]) => PurchaseOrder[]
+  ) => {
+    const prev = poRef.current;
+    const next = updater(prev);
+    poRef.current = next;
+    setPurchaseOrders(next);
+    if (linkedSheet) {
+      setHasUnsyncedChanges(true);
+    }
+  };
+
+  const handleReceivePoItems = ({
+    orderId,
+    receivedMap,
+    addMissingToStock,
+  }: {
+    orderId: string;
+    receivedMap: Record<string, number>;
+    addMissingToStock: boolean;
+  }) => {
+    const targetPo = poRef.current.find((o) => o.id === orderId);
+    if (!targetPo) return;
+
+    const nowIso = new Date().toISOString();
+    const updatedItems = targetPo.items.map((item) => {
+      const remaining = Math.max(0, item.qty - item.receivedQty);
+      const incoming = Math.min(remaining, Math.max(0, receivedMap[item.id] ?? 0));
+      return {
+        ...item,
+        receivedQty: item.receivedQty + incoming,
+        _incoming: incoming,
+      };
+    });
+
+    const allDone = updatedItems.every((i) => i.receivedQty >= i.qty);
+    const anyReceived = updatedItems.some((i) => i.receivedQty > 0);
+    const nextStatus = allDone
+      ? 'Selesai'
+      : anyReceived
+        ? 'Diterima Sebagian'
+        : targetPo.status;
+
+    const nextStock = stockRef.current.map((s) => ({ ...s }));
+    for (const item of updatedItems) {
+      if (item._incoming <= 0) continue;
+      const matchIdx = nextStock.findIndex((s) =>
+        item.stockItemId
+          ? s.id === item.stockItemId
+          : s.name.toLowerCase() === item.name.toLowerCase()
+      );
+      if (matchIdx >= 0) {
+        nextStock[matchIdx].quantity += item._incoming;
+        if (item.unitCost > 0) {
+          nextStock[matchIdx].buyPrice = item.unitCost;
+        }
+        nextStock[matchIdx].updatedAt = nowIso;
+      } else if (addMissingToStock) {
+        nextStock.unshift({
+          id: `stk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          sku: item.sku || generateAutoSku(item.category),
+          name: item.name,
+          category: item.category,
+          buyPrice: item.unitCost,
+          sellPrice: item.unitCost > 0 ? Math.round(item.unitCost * 1.25) : 0,
+          quantity: item._incoming,
+          minStock: 2,
+          updatedAt: nowIso,
+        });
+      }
+    }
+
+    const updatedOrder: PurchaseOrder = {
+      ...targetPo,
+      status: nextStatus,
+      ...(allDone ? { receivedAt: nowIso } : targetPo.receivedAt ? { receivedAt: targetPo.receivedAt } : {}),
+      items: updatedItems.map(({ _incoming: _ignored, ...clean }) => clean),
+    };
+
+    const nextOrders = poRef.current.map((order) =>
+      order.id === orderId ? updatedOrder : order
+    );
+
+    stockRef.current = nextStock;
+    poRef.current = nextOrders;
+    setStockItems(nextStock);
+    setPurchaseOrders(nextOrders);
     if (linkedSheet) {
       setHasUnsyncedChanges(true);
     }
@@ -797,20 +1222,25 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
       }
     }
     if (soldStockMap.size > 0) {
-      setStockItems((prev) =>
-        prev.map((stock) => {
-          const sold = soldStockMap.get(stock.id);
-          if (!sold) return stock;
-          return {
-            ...stock,
-            quantity: Math.max(0, stock.quantity - sold),
-            updatedAt: new Date().toISOString(),
-          };
-        })
-      );
+      const updatedStocks: StockItem[] = [];
+      const nextStocks = stockRef.current.map((stock) => {
+        const sold = soldStockMap.get(stock.id);
+        if (!sold) return stock;
+        const updated: StockItem = {
+          ...stock,
+          quantity: Math.max(0, stock.quantity - sold),
+          updatedAt: new Date().toISOString(),
+        };
+        updatedStocks.push(updated);
+        return updated;
+      });
+      stockRef.current = nextStocks;
+      setStockItems(nextStocks);
     }
 
-    setTransactions((prev) => [record, ...prev]);
+    const nextTransactions = [record, ...txRef.current];
+    txRef.current = nextTransactions;
+    setTransactions(nextTransactions);
     if (linkedSheet) setHasUnsyncedChanges(true);
     setSavedNotice(`Nota ${record.invoiceNo} berhasil disimpan ke riwayat.`);
     trackEvent('outbound_click', `POS Simpan Nota ${record.invoiceNo}`);
@@ -819,23 +1249,26 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   };
 
   const handleMarkSettled = (txId: string) => {
-    setTransactions((prev) =>
-      prev.map((tx) =>
-        tx.id === txId
-          ? {
-              ...tx,
-              paymentStatus: 'Lunas',
-              paidAmount: tx.total,
-              remainingBalance: 0,
-            }
-          : tx
-      )
+    const target = txRef.current.find((tx) => tx.id === txId);
+    if (!target) return;
+    const updated: SavedTransaction = {
+      ...target,
+      paymentStatus: 'Lunas',
+      paidAmount: target.total,
+      remainingBalance: 0,
+    };
+    const nextTransactions = txRef.current.map((tx) =>
+      tx.id === txId ? updated : tx
     );
+    txRef.current = nextTransactions;
+    setTransactions(nextTransactions);
     if (linkedSheet) setHasUnsyncedChanges(true);
   };
 
   const handleDeleteTx = (txId: string) => {
-    setTransactions((prev) => prev.filter((tx) => tx.id !== txId));
+    const nextTransactions = txRef.current.filter((tx) => tx.id !== txId);
+    txRef.current = nextTransactions;
+    setTransactions(nextTransactions);
     if (linkedSheet) setHasUnsyncedChanges(true);
   };
 
@@ -935,6 +1368,21 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     0
   );
   const totalReceivable = transactions.reduce((sum, tx) => sum + tx.remainingBalance, 0);
+  const activePurchaseOrders = purchaseOrders.filter(
+    (o) =>
+      o.status === 'Draft' ||
+      o.status === 'Dipesan' ||
+      o.status === 'Diterima Sebagian'
+  );
+  const poPendingUnits = activePurchaseOrders.reduce(
+    (sum, o) =>
+      sum +
+      o.items.reduce(
+        (itemSum, item) => itemSum + Math.max(0, item.qty - item.receivedQty),
+        0
+      ),
+    0
+  );
 
   const methodBreakdown = useMemo(() => {
     const totals: Record<PaymentMethod, number> = { Tunai: 0, QRIS: 0, Transfer: 0 };
@@ -952,34 +1400,150 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           aria-hidden="true"
         />
         <p className="mt-3 text-sm font-medium text-zinc-700 dark:text-zinc-300">
-          Memeriksa sesi login Google...
+          Memeriksa sesi login...
         </p>
       </div>
     );
   }
 
-  if (!user) {
-    return <PosAuthGate onSignedIn={handleSignedIn} onBackHome={onBackHome} />;
+  if (!user || accountState.kind !== 'ready') {
+    return (
+      <PosAuthGate
+        accountState={accountState}
+        onRefreshAccount={refreshAccount}
+        onAccountUpdated={handleAccountUpdated}
+        onBackHome={onBackHome}
+      />
+    );
+  }
+
+  const isSuperAdmin = user.role === 'super_admin';
+
+  const statusBanner = (cloudError || (!isSuperAdmin && activeSection !== 'pengaturan' && (!linkedSheet || hasUnsyncedChanges))) && (
+    <div className="no-print space-y-2">
+      {cloudError && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs leading-relaxed text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{cloudError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCloudError(null)}
+            className="shrink-0 font-semibold text-red-700 hover:underline dark:text-red-300"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+      {!isSuperAdmin && activeSection !== 'pengaturan' && (!linkedSheet || hasUnsyncedChanges) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <div className="flex items-center gap-2">
+            <FileSpreadsheet className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+            <span>
+              {!linkedSheet
+                ? 'Hubungkan Google Sheets toko Anda agar data servis, stok, PO, dan nota tersimpan di Drive toko sendiri.'
+                : `Ada perubahan lokal yang belum disimpan ke Google Sheets "${linkedSheet.title}".`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveSection('pengaturan')}
+            className="shrink-0 font-semibold text-blue-700 hover:underline dark:text-blue-300"
+          >
+            {!linkedSheet ? 'Hubungkan Sheets' : 'Buka Pengaturan'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  // Super Admin dedicated provider console (zero POS operational clutter)
+  if (isSuperAdmin) {
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 pb-3.5 dark:border-zinc-800">
+          <div className="flex items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="inline-flex min-h-8 items-center gap-1.5 font-semibold text-zinc-700 transition-colors hover:text-blue-600 dark:text-zinc-300 dark:hover:text-blue-400"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Beranda</span>
+            </button>
+            <span className="text-zinc-400 dark:text-zinc-600" aria-hidden="true">/</span>
+            <span className="font-medium text-zinc-500 dark:text-zinc-400">
+              Panel Super Admin
+            </span>
+          </div>
+        </div>
+
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50">
+            Manajemen Toko POS
+          </h1>
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            Kelola pendaftar toko, atur tempo masa aktif (7 hari, 1/3/6/12 bulan, unlimited), blokir, atau hapus toko.
+          </p>
+        </div>
+
+        {statusBanner}
+
+        <PosSettingsTab
+          user={user}
+          storeOwnerUid={null}
+          hasAccessToken={false}
+          linkedSheet={null}
+          hasUnsyncedChanges={false}
+          isSheetBusy={false}
+          syncNotice={null}
+          syncError={null}
+          intakeCount={0}
+          stockCount={0}
+          poCount={0}
+          txCount={0}
+          shopSettings={shopSettings}
+          onSaveShopSettings={handleSaveShopSettings}
+          onExportBackupJson={handleExportBackupJson}
+          onReconnectSheets={handleReconnectSheets}
+          onCreateSpreadsheet={handleCreateSpreadsheet}
+          onConnectExistingSpreadsheet={handleConnectExistingSpreadsheet}
+          onPullFromSheets={handlePullFromSheets}
+          onPushToSheets={handlePushToSheets}
+          onUnlinkSheet={handleUnlinkSheet}
+          onLogout={handleLogout}
+        />
+      </div>
+    );
   }
 
   if (activeSection === 'beranda') {
     return (
-      <PosBerandaView
-        user={user}
-        shopSettings={shopSettings}
-        linkedSheet={linkedSheet}
-        hasUnsyncedChanges={hasUnsyncedChanges}
-        activeServiceCount={activeServiceCount}
-        readyServiceCount={readyServiceCount}
-        stockCount={stockItems.length}
-        lowStockCount={lowStockCount}
-        txCount={transactions.length}
-        todayRevenue={todayRevenue}
-        totalReceivable={totalReceivable}
-        onBackHome={onBackHome}
-        onSelectSection={setActiveSection}
-        onLogout={handleLogout}
-      />
+      <div className="space-y-4">
+        {statusBanner}
+        <PosBerandaView
+          user={user}
+          shopSettings={shopSettings}
+          linkedSheet={linkedSheet}
+          hasUnsyncedChanges={hasUnsyncedChanges}
+          activeServiceCount={activeServiceCount}
+          readyServiceCount={readyServiceCount}
+          stockCount={stockItems.length}
+          lowStockCount={lowStockCount}
+          poActiveCount={activePurchaseOrders.length}
+          poPendingUnits={poPendingUnits}
+          txCount={transactions.length}
+          todayRevenue={todayRevenue}
+          totalReceivable={totalReceivable}
+          onBackHome={onBackHome}
+          onSelectSection={setActiveSection}
+          onLogout={handleLogout}
+        />
+      </div>
     );
   }
 
@@ -999,13 +1563,22 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
       title: 'Stok Sparepart & Barang',
       subtitle: 'Kelola persediaan sparepart HP, Laptop, dan aksesoris yang terhubung ke Kasir.',
     },
+    po: {
+      title: 'Purchase Order (PO)',
+      subtitle: 'Buat pesanan restock ke supplier, kirim daftar PO, dan terima barang langsung ke Stok.',
+    },
     riwayat: {
       title: 'History & Rekap',
       subtitle: 'Pantau riwayat nota, rekap omzet per periode, pelunasan DP, dan ekspor CSV.',
     },
     pengaturan: {
       title: 'Pengaturan POS',
-      subtitle: 'Atur profil toko, format nota, akun Google, dan sinkronisasi Google Sheets.',
+      subtitle:
+        user.role === 'super_admin'
+          ? 'Kelola toko terdaftar, mode persetujuan, dan profil nota.'
+          : user.role === 'admin_toko'
+            ? 'Kelola karyawan toko, profil toko, format nota, dan cadangan data.'
+            : 'Lihat informasi akun, profil toko, dan unduh cadangan data.',
     },
   };
 
@@ -1017,6 +1590,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     { id: 'service', label: 'Service', icon: Wrench },
     { id: 'kasir', label: 'Kasir', icon: Receipt },
     { id: 'stok', label: 'Stok', icon: Boxes },
+    { id: 'po', label: 'PO', icon: ClipboardList },
     { id: 'riwayat', label: 'History / Rekap', icon: History },
     { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
   ];
@@ -1040,6 +1614,11 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           <span className="font-medium text-zinc-500 dark:text-zinc-400">
             {navItems.find((n) => n.id === activeSection)?.label}
           </span>
+          {user.branch && (
+            <span className="ml-1 rounded-md border border-zinc-200 bg-[#FAFAFA] px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-300">
+              {user.branch}
+            </span>
+          )}
         </div>
 
         <div
@@ -1081,6 +1660,8 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
         </p>
       </div>
 
+      {statusBanner}
+
       {activeSection === 'service' ? (
         <PosIntakeTab
           records={intakeRecords}
@@ -1092,18 +1673,30 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           items={stockItems}
           onItemsChange={handleStockItemsChange}
         />
+      ) : activeSection === 'po' ? (
+        <PosPurchaseOrderTab
+          orders={purchaseOrders}
+          stockItems={stockItems}
+          shopSettings={shopSettings}
+          onOrdersChange={handlePurchaseOrdersChange}
+          onReceiveOrderItems={handleReceivePoItems}
+        />
       ) : activeSection === 'pengaturan' ? (
         <PosSettingsTab
           user={user}
+          storeOwnerUid={activeStore?.ownerUid ?? null}
+          storePlanType={activeStore?.planType ?? null}
+          storeExpiresAt={activeStore?.expiresAt ?? null}
           hasAccessToken={Boolean(accessToken)}
           linkedSheet={linkedSheet}
           hasUnsyncedChanges={hasUnsyncedChanges}
-          intakeCount={intakeRecords.length}
-          stockCount={stockItems.length}
-          txCount={transactions.length}
-          isBusy={isSheetBusy}
+          isSheetBusy={isSheetBusy}
           syncNotice={syncNotice}
           syncError={syncError}
+          intakeCount={intakeRecords.length}
+          stockCount={stockItems.length}
+          poCount={purchaseOrders.length}
+          txCount={transactions.length}
           shopSettings={shopSettings}
           onSaveShopSettings={handleSaveShopSettings}
           onExportBackupJson={handleExportBackupJson}

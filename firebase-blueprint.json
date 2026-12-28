@@ -1,0 +1,226 @@
+{
+  "entities": {
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global POS provider approval policy managed by super_admin",
+      "type": "object",
+      "properties": {
+        "requireApproval": {
+          "type": "boolean",
+          "description": "When true, newly registered stores start with status Menunggu"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["requireApproval", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile bound to a single role and optional store",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "whatsapp": { "type": "string", "maxLength": 24 },
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["super_admin", "admin_toko", "pengguna"] },
+        "status": { "type": "string", "enum": ["Menunggu", "Aktif", "Diblokir"] },
+        "inviteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "whatsapp", "storeId", "storeName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "Store": {
+      "title": "Store",
+      "description": "Tenant store/counter owned by an admin_toko and approved by super_admin",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "status": { "type": "string", "enum": ["Menunggu", "Aktif", "Diblokir"] },
+        "tagline": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "address": { "type": "string", "maxLength": 240 },
+        "defaultWarranty": { "type": "string", "maxLength": 40 },
+        "receiptFooter": { "type": "string", "maxLength": 240 },
+        "planType": { "type": "string", "enum": ["7_days", "1_month", "3_months", "6_months", "12_months", "unlimited"] },
+        "expiresAt": { "type": ["string", "null"], "format": "date-time" },
+        "adminNote": { "type": "string", "maxLength": 240 },
+        "sheetId": { "type": "string", "maxLength": 120 },
+        "sheetTitle": { "type": "string", "maxLength": 120 },
+        "sheetUrl": { "type": "string", "maxLength": 300 },
+        "sheetLastSyncedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "ownerUid", "ownerEmail", "status", "tagline", "phone", "address", "defaultWarranty", "receiptFooter", "createdAt", "updatedAt"]
+    },
+    "StoreMember": {
+      "title": "StoreMember",
+      "description": "Active or blocked member (admin_toko or pengguna) inside a store",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "whatsapp": { "type": "string", "maxLength": 24 },
+        "role": { "type": "string", "enum": ["admin_toko", "pengguna"] },
+        "status": { "type": "string", "enum": ["Aktif", "Diblokir"] },
+        "inviteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "storeId", "email", "displayName", "whatsapp", "role", "status", "joinedAt", "updatedAt"]
+    },
+    "MemberInvite": {
+      "title": "MemberInvite",
+      "description": "Employee email invite created by an active admin_toko",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "whatsapp": { "type": "string", "maxLength": 24 },
+        "role": { "type": "string", "enum": ["pengguna"] },
+        "status": { "type": "string", "enum": ["Diundang", "Dipakai", "Dibatalkan"] },
+        "claimedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeId", "storeName", "ownerUid", "email", "displayName", "whatsapp", "role", "status", "createdAt", "updatedAt"]
+    },
+    "IntakeRecord": {
+      "title": "IntakeRecord",
+      "description": "Service intake ticket scoped to a store",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketNo": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "receivedAt": { "type": "string", "maxLength": 40 },
+        "customerName": { "type": "string", "maxLength": 100 },
+        "customerPhone": { "type": "string", "maxLength": 30 },
+        "deviceKind": { "type": "string", "enum": ["HP", "Laptop", "Elektronik Lainnya"] },
+        "deviceModel": { "type": "string", "maxLength": 120 },
+        "serialOrImei": { "type": "string", "maxLength": 64 },
+        "complaint": { "type": "string", "maxLength": 400 },
+        "physicalCondition": { "type": "string", "maxLength": 240 },
+        "accessories": { "type": "array" },
+        "estimatedCost": { "type": "number" },
+        "deposit": { "type": "number" },
+        "estimatedDone": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Antri Cek", "Sedang Dikerjakan", "Menunggu Sparepart", "Selesai", "Sudah Diambil"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeId", "ticketNo", "receivedAt", "customerName", "customerPhone", "deviceKind", "deviceModel", "serialOrImei", "complaint", "physicalCondition", "accessories", "estimatedCost", "deposit", "estimatedDone", "status", "updatedAt"]
+    },
+    "StockItem": {
+      "title": "StockItem",
+      "description": "Inventory item scoped to a store",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sku": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["Sparepart HP", "Sparepart Laptop", "Aksesoris", "Elektronik & Lainnya"] },
+        "buyPrice": { "type": "number" },
+        "sellPrice": { "type": "number" },
+        "quantity": { "type": "number" },
+        "minStock": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeId", "sku", "name", "category", "buyPrice", "sellPrice", "quantity", "minStock", "updatedAt"]
+    },
+    "PurchaseOrder": {
+      "title": "PurchaseOrder",
+      "description": "Supplier purchase order scoped to a store",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "poNumber": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "supplierName": { "type": "string", "maxLength": 120 },
+        "supplierPhone": { "type": "string", "maxLength": 30 },
+        "expectedDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Draft", "Dipesan", "Diterima Sebagian", "Selesai", "Dibatalkan"] },
+        "notes": { "type": "string", "maxLength": 400 },
+        "items": { "type": "array" },
+        "totalCost": { "type": "number" },
+        "receivedAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeId", "poNumber", "createdAt", "supplierName", "supplierPhone", "expectedDate", "status", "notes", "items", "totalCost", "updatedAt"]
+    },
+    "TransactionRecord": {
+      "title": "TransactionRecord",
+      "description": "POS invoice transaction scoped to a store",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNo": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "customerName": { "type": "string", "maxLength": 100 },
+        "customerPhone": { "type": "string", "maxLength": 30 },
+        "deviceKind": { "type": "string", "enum": ["HP", "Laptop", "Elektronik Lainnya"] },
+        "deviceDetail": { "type": "string", "maxLength": 240 },
+        "warranty": { "type": "string", "maxLength": 40 },
+        "paymentMethod": { "type": "string", "enum": ["Tunai", "QRIS", "Transfer"] },
+        "paymentStatus": { "type": "string", "enum": ["Lunas", "DP"] },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discount": { "type": "number" },
+        "total": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "remainingBalance": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeId", "invoiceNo", "createdAt", "customerName", "customerPhone", "deviceKind", "deviceDetail", "warranty", "paymentMethod", "paymentStatus", "items", "subtotal", "discount", "total", "paidAmount", "remainingBalance", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Global platform configuration (doc id: platform)"
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles with role and store binding"
+    },
+    "/stores/{storeId}": {
+      "schema": { "$ref": "#/entities/Store" },
+      "description": "Registered tenant stores managed by admin_toko and approved by super_admin"
+    },
+    "/stores/{storeId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/StoreMember" },
+      "description": "Store members (admin_toko owner and pengguna employees)"
+    },
+    "/memberInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/MemberInvite" },
+      "description": "Pre-approved email invites created by admin_toko for employees"
+    },
+    "/stores/{storeId}/intakes/{intakeId}": {
+      "schema": { "$ref": "#/entities/IntakeRecord" },
+      "description": "Service intake tickets for a store"
+    },
+    "/stores/{storeId}/stocks/{stockId}": {
+      "schema": { "$ref": "#/entities/StockItem" },
+      "description": "Sparepart and accessory stock items for a store"
+    },
+    "/stores/{storeId}/purchaseOrders/{poId}": {
+      "schema": { "$ref": "#/entities/PurchaseOrder" },
+      "description": "Purchase orders for a store"
+    },
+    "/stores/{storeId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/TransactionRecord" },
+      "description": "POS cashier transactions and invoices for a store"
+    }
+  }
+}

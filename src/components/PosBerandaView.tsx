@@ -1,7 +1,7 @@
-import type { User } from 'firebase/auth';
 import {
   ArrowLeft,
   Boxes,
+  ClipboardList,
   FileSpreadsheet,
   History,
   LogOut,
@@ -9,18 +9,23 @@ import {
   Settings,
   Wrench,
 } from 'lucide-react';
-import type { LinkedSpreadsheet, PosShopSettings } from '../types/pos';
+import type {
+  LinkedSpreadsheet,
+  PosActiveUser,
+  PosShopSettings,
+} from '../types/pos';
 
 export type PosSection =
   | 'beranda'
   | 'service'
   | 'kasir'
   | 'stok'
+  | 'po'
   | 'riwayat'
   | 'pengaturan';
 
 interface PosBerandaViewProps {
-  user: User;
+  user: PosActiveUser;
   shopSettings: PosShopSettings;
   linkedSheet: LinkedSpreadsheet | null;
   hasUnsyncedChanges: boolean;
@@ -28,6 +33,8 @@ interface PosBerandaViewProps {
   readyServiceCount: number;
   stockCount: number;
   lowStockCount: number;
+  poActiveCount: number;
+  poPendingUnits: number;
   txCount: number;
   todayRevenue: number;
   totalReceivable: number;
@@ -53,6 +60,8 @@ export function PosBerandaView({
   readyServiceCount,
   stockCount,
   lowStockCount,
+  poActiveCount,
+  poPendingUnits,
   txCount,
   todayRevenue,
   totalReceivable,
@@ -92,6 +101,16 @@ export function PosBerandaView({
       icon: Boxes,
     },
     {
+      id: 'po',
+      label: 'PO',
+      subtitle: 'Purchase order & restock supplier',
+      meta:
+        poActiveCount > 0
+          ? `${poActiveCount} PO aktif · ${poPendingUnits} unit`
+          : 'Buat PO baru',
+      icon: ClipboardList,
+    },
+    {
       id: 'riwayat',
       label: 'History / Rekap',
       subtitle: 'Riwayat nota, omzet & pelunasan DP',
@@ -101,12 +120,20 @@ export function PosBerandaView({
     {
       id: 'pengaturan',
       label: 'Pengaturan',
-      subtitle: 'Profil toko, nota & Google Sheets',
-      meta: linkedSheet
-        ? hasUnsyncedChanges
-          ? 'Sheets · Belum disinkronkan'
-          : 'Google Sheets terhubung'
-        : 'Hubungkan Google Sheets',
+      subtitle:
+        user.role === 'super_admin'
+          ? 'Kelola toko terdaftar & tempo'
+          : user.role === 'admin_toko'
+            ? 'Google Sheets, karyawan & nota'
+            : 'Google Sheets & profil toko',
+      meta:
+        user.role === 'super_admin'
+          ? 'Panel Super Admin'
+          : linkedSheet
+            ? hasUnsyncedChanges
+              ? 'Ada perubahan belum disimpan'
+              : 'Sheets terhubung'
+            : 'Hubungkan Google Sheets',
       icon: Settings,
     },
   ];
@@ -144,7 +171,13 @@ export function PosBerandaView({
               aria-hidden="true"
             />
             <span className="max-w-44 truncate">
-              {linkedSheet ? linkedSheet.title : 'Hubungkan Google Sheets'}
+              {user.role === 'super_admin'
+                ? 'Kelola Toko & Tempo'
+                : linkedSheet
+                  ? hasUnsyncedChanges
+                    ? 'Simpan ke Sheets*'
+                    : linkedSheet.title
+                  : 'Hubungkan Sheets'}
             </span>
           </button>
 
@@ -152,7 +185,7 @@ export function PosBerandaView({
             {user.photoURL ? (
               <img
                 src={user.photoURL}
-                alt={user.displayName || 'Akun Google'}
+                alt={user.displayName || 'Foto profil'}
                 referrerPolicy="no-referrer"
                 className="h-7 w-7 rounded-full border border-zinc-200 object-cover dark:border-zinc-700"
               />
@@ -207,13 +240,13 @@ export function PosBerandaView({
         </div>
       </div>
 
-      {/* 5 Icon Menu Cards */}
+      {/* 6 Icon Menu Cards */}
       <div>
         <h2 className="text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">
           Menu Utama POS
         </h2>
 
-        <div className="mt-4 grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="mt-4 grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-6">
           {menuCards.map((item) => {
             const Icon = item.icon;
             return (
