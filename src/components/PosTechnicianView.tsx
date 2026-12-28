@@ -14,12 +14,15 @@ import {
   History,
   Loader2,
   Minus,
+  Monitor,
   Plus,
   Printer,
   Receipt,
   RotateCcw,
   Search,
   Settings,
+  Smartphone,
+  Tablet,
   Trash2,
   UtensilsCrossed,
   Wrench,
@@ -70,6 +73,13 @@ import type {
   StockItem,
 } from '../types/pos';
 import { PosAuthGate } from './PosAuthGate';
+import { PosDeviceLayoutPicker } from './PosDeviceLayoutPicker';
+import {
+  DEVICE_LAYOUT_OPTIONS,
+  loadDeviceLayout,
+  saveDeviceLayout,
+  type DeviceLayoutMode,
+} from '../lib/deviceLayout';
 import { PosThermalReceipt } from './PosThermalReceipt';
 import {
   buildSampleReceipt,
@@ -460,6 +470,22 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   const [showCustomItem, setShowCustomItem] = useState(false);
   const [showOrderExtra, setShowOrderExtra] = useState(false);
   const [showDiscountAndDp, setShowDiscountAndDp] = useState(false);
+  const [lastSavedLayout, setLastSavedLayout] = useState<DeviceLayoutMode | null>(
+    () => loadDeviceLayout()
+  );
+  const [deviceLayout, setDeviceLayout] = useState<DeviceLayoutMode>(
+    () => loadDeviceLayout() ?? 'pc'
+  );
+  const [showLayoutPicker, setShowLayoutPicker] = useState(false);
+  const [hpCashierPane, setHpCashierPane] = useState<'catalog' | 'cart'>('catalog');
+  const needsLayoutAfterLoginRef = useRef(false);
+
+  const handleChangeDeviceLayout = (mode: DeviceLayoutMode) => {
+    setDeviceLayout(mode);
+    setLastSavedLayout(mode);
+    saveDeviceLayout(mode);
+    setShowLayoutPicker(false);
+  };
 
   const isSimpleMode = businessType !== 'service';
 
@@ -563,8 +589,13 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
       setCloudError(null);
       if (next.profile.role === 'super_admin') {
         setLinkedSheet(null);
+        setShowLayoutPicker(false);
         setActiveSection('pengaturan');
       } else if (next.store) {
+        if (needsLayoutAfterLoginRef.current || loadDeviceLayout() === null) {
+          needsLayoutAfterLoginRef.current = false;
+          setShowLayoutPicker(true);
+        }
         const mapped = storeToShopSettings(next.store);
         const nextPreset = getBusinessPreset(next.store.businessType);
         setShopSettings(mapped);
@@ -598,6 +629,8 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
       setActiveStore(null);
       setLinkedSheet(null);
       if (next.kind === 'signed_out') {
+        needsLayoutAfterLoginRef.current = true;
+        setShowLayoutPicker(false);
         clearAccessToken();
         setAccessToken(null);
         setCloudError(null);
@@ -640,6 +673,8 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     const unsubscribe = subscribePosAuth((fbUser) => {
       const seq = ++resolveSeqRef.current;
       if (!fbUser) {
+        needsLayoutAfterLoginRef.current = true;
+        setShowLayoutPicker(false);
         setAccountState({ kind: 'signed_out' });
         setActiveStore(null);
         setAuthReady(true);
@@ -1139,6 +1174,8 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
       autoSaveTimerRef.current = null;
     }
     autoSavePendingRef.current = false;
+    needsLayoutAfterLoginRef.current = true;
+    setShowLayoutPicker(false);
     loadedScopeRef.current = null;
     autoPulledStoreRef.current = null;
     setCloudError(null);
@@ -1849,15 +1886,21 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   const isSuperAdmin = user.role === 'super_admin';
   const isStoreAdmin = user.role === 'admin_toko';
   const isEmployee = user.role === 'pengguna';
+  const canChooseDeviceLayout = isStoreAdmin || isEmployee;
   const needsReconnect = !isAppsScriptActive && Boolean(linkedSheet) && !accessToken;
   const showSheetsBanner =
-    !isSuperAdmin &&
+    isStoreAdmin &&
     activeSection !== 'pengaturan' &&
-    ((isStoreAdmin && !linkedSheet && !isAppsScriptActive) ||
-      (isStoreAdmin && needsReconnect) ||
+    ((!linkedSheet && !isAppsScriptActive) ||
+      needsReconnect ||
       ((Boolean(linkedSheet) || isAppsScriptActive) && hasUnsyncedChanges));
 
-  const statusBanner = (cloudError || (activeSection !== 'pengaturan' && (syncError || syncNotice)) || showSheetsBanner) && (
+  const showSyncFeedback =
+    isStoreAdmin &&
+    activeSection !== 'pengaturan' &&
+    Boolean(syncError || syncNotice);
+
+  const statusBanner = (cloudError || showSyncFeedback || showSheetsBanner) && (
     <div className="no-print space-y-2">
       {cloudError && (
         <div
@@ -1877,7 +1920,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           </button>
         </div>
       )}
-      {activeSection !== 'pengaturan' && syncError && (
+      {isStoreAdmin && activeSection !== 'pengaturan' && syncError && (
         <div
           role="alert"
           className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs leading-relaxed text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
@@ -1907,7 +1950,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           </div>
         </div>
       )}
-      {activeSection !== 'pengaturan' && syncNotice && !syncError && (
+      {isStoreAdmin && activeSection !== 'pengaturan' && syncNotice && !syncError && (
         <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
           <span>{syncNotice}</span>
@@ -2029,9 +2072,33 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     );
   }
 
+  if (canChooseDeviceLayout && showLayoutPicker) {
+    return (
+      <PosDeviceLayoutPicker
+        storeName={shopSettings.shopName}
+        lastSavedMode={lastSavedLayout}
+        onSelect={handleChangeDeviceLayout}
+      />
+    );
+  }
+
+  const activeLayout: DeviceLayoutMode = canChooseDeviceLayout ? deviceLayout : 'pc';
+  const isHpLayout = activeLayout === 'hp';
+  const isTabLayout = activeLayout === 'tab';
+  const layoutWrapperClass = isHpLayout
+    ? 'mx-auto w-full max-w-md'
+    : isTabLayout
+      ? 'mx-auto w-full max-w-4xl'
+      : 'w-full';
+  const LAYOUT_ICONS: Record<DeviceLayoutMode, typeof Monitor> = {
+    hp: Smartphone,
+    tab: Tablet,
+    pc: Monitor,
+  };
+
   if (activeSection === 'beranda') {
     return (
-      <div className="space-y-4">
+      <div className={`${layoutWrapperClass} space-y-4`}>
         {statusBanner}
         <PosBerandaView
           user={user}
@@ -2051,6 +2118,8 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           onBackHome={onBackHome}
           onSelectSection={setActiveSection}
           onLogout={handleLogout}
+          deviceLayout={activeLayout}
+          onChangeDeviceLayout={canChooseDeviceLayout ? handleChangeDeviceLayout : undefined}
         />
       </div>
     );
@@ -2127,10 +2196,10 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
     : allNavItems;
 
   return (
-    <div className="space-y-6">
-      {/* Single Unified Navigation Row: Breadcrumb on Left + POS Menus on Right */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 pb-3.5 dark:border-zinc-800">
-        <div className="flex items-center gap-2 text-xs">
+    <div className={`${layoutWrapperClass} ${isHpLayout ? 'space-y-4' : isTabLayout ? 'space-y-5' : 'space-y-6'}`}>
+      {/* Single Unified Navigation Row: Breadcrumb on Left + Layout Switcher + POS Menus on Right */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-2.5 border-b border-zinc-200 pb-3 dark:border-zinc-800">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <button
             type="button"
             onClick={() => setActiveSection('beranda')}
@@ -2145,48 +2214,88 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           <span className="font-medium text-zinc-500 dark:text-zinc-400">
             {navItems.find((n) => n.id === activeSection)?.label}
           </span>
-          {user.branch && (
+          {user.branch && !isHpLayout && (
             <span className="ml-1 rounded-md border border-zinc-200 bg-[#FAFAFA] px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-300">
               {user.branch}
             </span>
           )}
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Menu POS"
-          className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-zinc-200/75 p-1 dark:bg-zinc-900"
-        >
-          {navItems.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeSection === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveSection(tab.id)}
-                className={`inline-flex min-h-8 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
-                    : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+        <div className={`flex items-center gap-2 ${isHpLayout ? 'w-full flex-col items-stretch' : 'flex-wrap'}`}>
+          {canChooseDeviceLayout && (
+            <div
+              role="group"
+              aria-label="Mode tampilan perangkat"
+              className={`inline-flex items-center gap-0.5 rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-[#111114] ${
+                isHpLayout ? 'self-end' : ''
+              }`}
+            >
+              {DEVICE_LAYOUT_OPTIONS.map((opt) => {
+                const Icon = LAYOUT_ICONS[opt.id];
+                const active = deviceLayout === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleChangeDeviceLayout(opt.id)}
+                    title={`Tampilan ${opt.label}`}
+                    className={`inline-flex min-h-7 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                      active
+                        ? 'bg-blue-600 text-white'
+                        : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    <Icon className="h-3 w-3" aria-hidden="true" />
+                    <span>{opt.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div
+            role="tablist"
+            aria-label="Menu POS"
+            className={`inline-flex items-center gap-1 rounded-lg bg-zinc-200/75 p-1 dark:bg-zinc-900 ${
+              isHpLayout ? 'w-full overflow-x-auto flex-nowrap' : 'flex-wrap'
+            }`}
+          >
+            {navItems.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeSection === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveSection(tab.id)}
+                  className={`inline-flex min-h-8 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                      : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
       {/* Compact Section Heading */}
       <div className="no-print">
-        <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50">
+        <h1
+          className={`font-display font-bold tracking-tight text-zinc-950 dark:text-zinc-50 ${
+            isHpLayout ? 'text-xl' : 'text-2xl'
+          }`}
+        >
           {sectionMeta[activeSection].title}
         </h1>
-        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+        <p className={`mt-1 text-zinc-600 dark:text-zinc-400 ${isHpLayout ? 'text-xs' : 'text-sm'}`}>
           {sectionMeta[activeSection].subtitle}
         </p>
       </div>
@@ -2252,11 +2361,61 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           appsScriptConfig={appsScriptConfig}
           onConnectAppsScript={handleConnectAppsScript}
           onDisconnectAppsScript={handleDisconnectAppsScript}
+          deviceLayout={activeLayout}
+          onChangeDeviceLayout={canChooseDeviceLayout ? handleChangeDeviceLayout : undefined}
         />
       ) : activeSection === 'kasir' ? (
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          {/* LEFT COLUMN: Service & Sparepart Catalog + Custom Item */}
-          <div className="no-print space-y-6 lg:col-span-7">
+        <div className="space-y-4">
+          {isHpLayout && (
+            <div className="no-print grid grid-cols-2 gap-1.5 rounded-xl bg-zinc-200/80 p-1 dark:bg-zinc-900">
+              <button
+                type="button"
+                onClick={() => setHpCashierPane('catalog')}
+                aria-pressed={hpCashierPane === 'catalog'}
+                className={`min-h-10 rounded-lg text-xs font-semibold transition-colors ${
+                  hpCashierPane === 'catalog'
+                    ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                    : 'text-zinc-600 dark:text-zinc-400'
+                }`}
+              >
+                Katalog ({filteredCatalog.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setHpCashierPane('cart')}
+                aria-pressed={hpCashierPane === 'cart'}
+                className={`min-h-10 rounded-lg text-xs font-semibold transition-colors ${
+                  hpCashierPane === 'cart'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-zinc-700 dark:text-zinc-300'
+                }`}
+              >
+                Keranjang ({cart.reduce((sum, i) => sum + i.qty, 0)})
+              </button>
+            </div>
+          )}
+
+          <div
+            className={
+              isHpLayout
+                ? 'grid grid-cols-1 gap-4'
+                : isTabLayout
+                  ? 'grid grid-cols-1 gap-5 md:grid-cols-12'
+                  : 'grid grid-cols-1 gap-8 lg:grid-cols-12'
+            }
+          >
+            {/* LEFT COLUMN: Service & Sparepart Catalog + Custom Item */}
+            <div
+              className={`no-print space-y-5 ${
+                isHpLayout
+                  ? hpCashierPane === 'cart'
+                    ? 'hidden'
+                    : 'block'
+                  : isTabLayout
+                    ? 'md:col-span-6'
+                    : 'lg:col-span-7'
+              }`}
+            >
             {/* Search & Category Filter */}
             <div className="space-y-3">
               <div className="relative">
@@ -2336,7 +2495,15 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div
+                className={
+                  isHpLayout
+                    ? 'grid grid-cols-1 gap-2'
+                    : isTabLayout
+                      ? 'grid grid-cols-1 gap-2.5 sm:grid-cols-2'
+                      : 'grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3'
+                }
+              >
                 {filteredCatalog.map((service) => {
                   const isOutOfStock =
                     typeof service.stockQty === 'number' && service.stockQty <= 0;
@@ -2452,8 +2619,22 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           </div>
 
           {/* RIGHT COLUMN: Customer / Device Info + Active Cart & Checkout */}
-          <div className="lg:col-span-5">
-            <div className="rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]">
+          <div
+            className={
+              isHpLayout
+                ? hpCashierPane === 'catalog'
+                  ? 'hidden'
+                  : 'block'
+                : isTabLayout
+                  ? 'md:col-span-6'
+                  : 'lg:col-span-5'
+            }
+          >
+            <div
+              className={`rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111114] ${
+                isHpLayout ? 'p-4' : 'p-6'
+              }`}
+            >
               {/* Invoice Header */}
               <div className="flex items-center justify-between border-b border-zinc-200 pb-4 dark:border-zinc-800">
                 <div>
@@ -3122,6 +3303,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                 </div>
               </div>
             </div>
+          </div>
           </div>
         </div>
       ) : (

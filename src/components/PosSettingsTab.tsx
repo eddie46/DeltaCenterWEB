@@ -5,12 +5,19 @@ import {
   Download,
   Infinity as InfinityIcon,
   LogOut,
+  Monitor,
   Save,
   ShieldCheck,
+  Smartphone,
   Store,
+  Tablet,
 } from 'lucide-react';
 import { formatPlanLabel } from '../lib/firebaseDb';
 import { getBusinessPreset } from '../lib/businessPresets';
+import {
+  DEVICE_LAYOUT_OPTIONS,
+  type DeviceLayoutMode,
+} from '../lib/deviceLayout';
 import type {
   LinkedSpreadsheet,
   PosActiveUser,
@@ -57,6 +64,8 @@ interface PosSettingsTabProps {
   appsScriptConfig?: AppsScriptConfig | null;
   onConnectAppsScript?: (config: AppsScriptConfig) => Promise<void>;
   onDisconnectAppsScript?: () => Promise<void>;
+  deviceLayout?: DeviceLayoutMode;
+  onChangeDeviceLayout?: (mode: DeviceLayoutMode) => void;
 }
 
 const WARRANTY_OPTIONS = ['Tanpa Garansi', '7 Hari', '30 Hari', '90 Hari'] as const;
@@ -93,6 +102,8 @@ export function PosSettingsTab({
   appsScriptConfig,
   onConnectAppsScript,
   onDisconnectAppsScript,
+  deviceLayout = 'pc',
+  onChangeDeviceLayout,
 }: PosSettingsTabProps) {
   const [draft, setDraft] = useState<PosShopSettings>(shopSettings);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -143,7 +154,7 @@ export function PosSettingsTab({
                 ? 'Panel Super Admin — Pendaftar Toko & Tempo'
                 : isStoreAdmin
                   ? 'Google Sheets Toko & Kelola Karyawan'
-                  : 'Akun Karyawan & Sinkronisasi Toko'}
+                  : 'Akun Karyawan & Printer'}
             </h2>
             <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
               {isSuperAdmin
@@ -205,29 +216,65 @@ export function PosSettingsTab({
           </>
         ) : (
           <>
-            <PosSheetsBar
-              user={user}
-              hasAccessToken={hasAccessToken}
-              linkedSheet={linkedSheet}
-              hasUnsyncedChanges={hasUnsyncedChanges}
-              intakeCount={intakeCount}
-              stockCount={stockCount}
-              poCount={poCount}
-              txCount={txCount}
-              isBusy={isSheetBusy}
-              syncNotice={syncNotice}
-              syncError={syncError}
-              onReconnectSheets={onReconnectSheets}
-              onCreateSpreadsheet={onCreateSpreadsheet}
-              onConnectExistingSpreadsheet={onConnectExistingSpreadsheet}
-              onPullFromSheets={onPullFromSheets}
-              onPushToSheets={onPushToSheets}
-              onUnlinkSheet={onUnlinkSheet}
-              onLogout={onLogout}
-              appsScriptConfig={appsScriptConfig}
-              onConnectAppsScript={onConnectAppsScript}
-              onDisconnectAppsScript={onDisconnectAppsScript}
-            />
+            {isStoreAdmin ? (
+              <PosSheetsBar
+                user={user}
+                hasAccessToken={hasAccessToken}
+                linkedSheet={linkedSheet}
+                hasUnsyncedChanges={hasUnsyncedChanges}
+                intakeCount={intakeCount}
+                stockCount={stockCount}
+                poCount={poCount}
+                txCount={txCount}
+                isBusy={isSheetBusy}
+                syncNotice={syncNotice}
+                syncError={syncError}
+                onReconnectSheets={onReconnectSheets}
+                onCreateSpreadsheet={onCreateSpreadsheet}
+                onConnectExistingSpreadsheet={onConnectExistingSpreadsheet}
+                onPullFromSheets={onPullFromSheets}
+                onPushToSheets={onPushToSheets}
+                onUnlinkSheet={onUnlinkSheet}
+                onLogout={onLogout}
+                appsScriptConfig={appsScriptConfig}
+                onConnectAppsScript={onConnectAppsScript}
+                onDisconnectAppsScript={onDisconnectAppsScript}
+              />
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-[#111114]">
+                <div className="flex min-w-0 items-center gap-3">
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={user.displayName || 'Akun Karyawan'}
+                      referrerPolicy="no-referrer"
+                      className="h-9 w-9 rounded-full border border-zinc-200 object-cover dark:border-zinc-700"
+                    />
+                  ) : (
+                    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-200 text-xs font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
+                      {(user.displayName || user.email || 'K').charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+                      {user.displayName || 'Karyawan'}
+                    </p>
+                    <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
+                      {user.email} · Karyawan (Akses Terbatas)
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-red-300 hover:text-red-600 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-red-900 dark:hover:text-red-400"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Keluar</span>
+                </button>
+              </div>
+            )}
 
             {isStoreAdmin && user.storeId && storeOwnerUid && (
               <PosStoreTeamCard
@@ -235,6 +282,61 @@ export function PosSettingsTab({
                 storeName={user.branch || shopSettings.shopName}
                 ownerUid={storeOwnerUid}
               />
+            )}
+
+            {onChangeDeviceLayout && (
+              <section className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]">
+                <div className="border-b border-zinc-200 pb-3.5 dark:border-zinc-800">
+                  <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+                    Tampilan Perangkat
+                  </h2>
+                  <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                    Pilih tata letak POS yang paling nyaman untuk perangkat ini (tersimpan otomatis di browser ini).
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {DEVICE_LAYOUT_OPTIONS.map((opt) => {
+                    const Icon =
+                      opt.id === 'hp'
+                        ? Smartphone
+                        : opt.id === 'tab'
+                          ? Tablet
+                          : Monitor;
+                    const active = deviceLayout === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onChangeDeviceLayout(opt.id)}
+                        className={`flex flex-col items-start rounded-xl border p-4 text-left transition-colors ${
+                          active
+                            ? 'border-blue-600 bg-blue-50/70 dark:border-blue-500 dark:bg-blue-950/30'
+                            : 'border-zinc-200 bg-[#FAFAFA] hover:border-zinc-300 dark:border-zinc-800 dark:bg-[#09090B]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <Icon
+                            className={`h-4 w-4 ${
+                              active
+                                ? 'text-blue-600 dark:text-blue-400'
+                                : 'text-zinc-500 dark:text-zinc-400'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className="text-xs font-semibold text-zinc-950 dark:text-zinc-50">
+                            {opt.label}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                          {opt.description}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
             )}
 
             {printerSettings && onChangePrinterSettings && onTestPrint && (

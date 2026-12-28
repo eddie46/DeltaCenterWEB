@@ -5,12 +5,19 @@ import {
   FileSpreadsheet,
   History,
   LogOut,
+  Monitor,
   Receipt,
   Settings,
+  Smartphone,
+  Tablet,
   UtensilsCrossed,
   Wrench,
 } from 'lucide-react';
 import { getBusinessPreset } from '../lib/businessPresets';
+import {
+  DEVICE_LAYOUT_OPTIONS,
+  type DeviceLayoutMode,
+} from '../lib/deviceLayout';
 import type {
   LinkedSpreadsheet,
   PosActiveUser,
@@ -45,6 +52,8 @@ interface PosBerandaViewProps {
   onBackHome: () => void;
   onSelectSection: (section: Exclude<PosSection, 'beranda'>) => void;
   onLogout: () => Promise<void>;
+  deviceLayout?: DeviceLayoutMode;
+  onChangeDeviceLayout?: (mode: DeviceLayoutMode) => void;
 }
 
 function formatRupiah(amount: number): string {
@@ -73,6 +82,8 @@ export function PosBerandaView({
   onBackHome,
   onSelectSection,
   onLogout,
+  deviceLayout = 'pc',
+  onChangeDeviceLayout,
 }: PosBerandaViewProps) {
   const isEmployee = user.role === 'pengguna';
   const isSimpleMode = businessType !== 'service';
@@ -156,12 +167,12 @@ export function PosBerandaView({
     meta:
       user.role === 'super_admin'
         ? 'Panel Super Admin'
-        : linkedSheet
-          ? hasUnsyncedChanges
-            ? 'Belum disimpan'
-            : 'Sheets terhubung'
-          : isEmployee
-            ? 'Menunggu pemilik'
+        : isEmployee
+          ? 'Akun & printer'
+          : linkedSheet
+            ? hasUnsyncedChanges
+              ? 'Belum disimpan'
+              : 'Sheets terhubung'
             : 'Hubungkan Sheets',
     icon: Settings,
   };
@@ -193,10 +204,23 @@ export function PosBerandaView({
     ? allMenuCards.filter((item) => item.id !== 'po')
     : allMenuCards;
 
+  const isHpLayout = deviceLayout === 'hp';
+  const isTabLayout = deviceLayout === 'tab';
+  const isStoreAdmin = user.role === 'admin_toko';
+  const LAYOUT_ICONS: Record<DeviceLayoutMode, typeof Monitor> = {
+    hp: Smartphone,
+    tab: Tablet,
+    pc: Monitor,
+  };
+
   return (
-    <div className="space-y-8">
+    <div className={isHpLayout ? 'space-y-5' : isTabLayout ? 'space-y-6' : 'space-y-8'}>
       {/* Header & Account Strip */}
-      <div className="flex flex-col gap-4 border-b border-zinc-200 pb-5 sm:flex-row sm:items-end sm:justify-between dark:border-zinc-800">
+      <div
+        className={`flex flex-col gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800 ${
+          isHpLayout ? '' : 'sm:flex-row sm:items-end sm:justify-between sm:pb-5'
+        }`}
+      >
         <div>
           <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
             <button
@@ -208,32 +232,73 @@ export function PosBerandaView({
               <span>Beranda</span>
             </button>
             <span aria-hidden="true">/</span>
-            <span>Beranda POS · {shopSettings.tagline}</span>
+            <span className="truncate">Beranda POS · {shopSettings.tagline}</span>
           </div>
-          <h1 className="mt-1.5 font-display text-3xl font-bold tracking-tight text-zinc-950 sm:text-4xl dark:text-zinc-50">
+          <h1
+            className={`mt-1.5 font-display font-bold tracking-tight text-zinc-950 dark:text-zinc-50 ${
+              isHpLayout ? 'text-2xl' : isTabLayout ? 'text-3xl' : 'text-3xl sm:text-4xl'
+            }`}
+          >
             {shopSettings.shopName}
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {onChangeDeviceLayout && (
+            <div
+              role="group"
+              aria-label="Pilih tampilan perangkat"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-[#111114]"
+            >
+              {DEVICE_LAYOUT_OPTIONS.map((opt) => {
+                const Icon = LAYOUT_ICONS[opt.id];
+                const active = deviceLayout === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onChangeDeviceLayout(opt.id)}
+                    title={`Tampilan ${opt.label}`}
+                    className={`inline-flex min-h-8 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                      active
+                        ? 'bg-blue-600 text-white'
+                        : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{opt.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => onSelectSection('pengaturan')}
             className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-blue-600 hover:text-blue-600 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-300 dark:hover:border-blue-400"
           >
-            <FileSpreadsheet
-              className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400"
-              aria-hidden="true"
-            />
+            {isEmployee ? (
+              <Settings
+                className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400"
+                aria-hidden="true"
+              />
+            ) : (
+              <FileSpreadsheet
+                className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400"
+                aria-hidden="true"
+              />
+            )}
             <span className="max-w-44 truncate">
               {user.role === 'super_admin'
                 ? 'Kelola Toko & Tempo'
-                : linkedSheet
-                  ? hasUnsyncedChanges
-                    ? 'Simpan ke Sheets*'
-                    : linkedSheet.title
-                  : isEmployee
-                    ? 'Akun Karyawan'
+                : isEmployee
+                  ? 'Akun Karyawan'
+                  : linkedSheet
+                    ? hasUnsyncedChanges
+                      ? 'Simpan ke Sheets*'
+                      : linkedSheet.title
                     : 'Hubungkan Sheets'}
             </span>
           </button>
@@ -320,8 +385,14 @@ export function PosBerandaView({
         </div>
       ) : (
         <div
-          className={`grid grid-cols-2 gap-6 ${
-            isSimpleMode && totalReceivable === 0 ? 'sm:grid-cols-3' : 'sm:grid-cols-4'
+          className={`grid ${
+            isHpLayout
+              ? 'grid-cols-2 gap-4'
+              : isTabLayout
+                ? 'grid-cols-2 gap-5 sm:grid-cols-3'
+                : isSimpleMode && totalReceivable === 0
+                  ? 'grid-cols-2 gap-6 sm:grid-cols-3'
+                  : 'grid-cols-2 gap-6 sm:grid-cols-4'
           }`}
         >
           <div>
@@ -377,12 +448,16 @@ export function PosBerandaView({
         </h2>
 
         <div
-          className={`mt-4 grid grid-cols-2 gap-3.5 sm:grid-cols-3 ${
-            menuCards.length <= 4
-              ? 'lg:grid-cols-4'
-              : menuCards.length === 5
-                ? 'lg:grid-cols-5'
-                : 'lg:grid-cols-6'
+          className={`mt-4 grid ${
+            isHpLayout
+              ? 'grid-cols-2 gap-2.5'
+              : isTabLayout
+                ? 'grid-cols-2 gap-3.5 sm:grid-cols-3'
+                : menuCards.length <= 4
+                  ? 'grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4'
+                  : menuCards.length === 5
+                    ? 'grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5'
+                    : 'grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-6'
           }`}
         >
           {menuCards.map((item) => {
@@ -392,13 +467,23 @@ export function PosBerandaView({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectSection(item.id)}
-                className="group flex flex-col items-center rounded-2xl border border-zinc-200 bg-white px-4 py-7 text-center transition-all hover:border-blue-600 hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-zinc-800 dark:bg-[#111114] dark:hover:border-blue-400"
+                className={`group flex flex-col items-center rounded-2xl border border-zinc-200 bg-white text-center transition-all hover:border-blue-600 hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-zinc-800 dark:bg-[#111114] dark:hover:border-blue-400 ${
+                  isHpLayout ? 'px-3 py-5' : 'px-4 py-7'
+                }`}
               >
-                <span className="flex h-13 w-13 items-center justify-center rounded-xl border border-zinc-200 bg-[#FAFAFA] text-zinc-900 transition-colors group-hover:border-blue-600/30 group-hover:bg-blue-600/10 group-hover:text-blue-600 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100 dark:group-hover:border-blue-400/30 dark:group-hover:bg-blue-500/15 dark:group-hover:text-blue-400">
-                  <Icon className="h-6 w-6" aria-hidden="true" />
+                <span
+                  className={`flex items-center justify-center rounded-xl border border-zinc-200 bg-[#FAFAFA] text-zinc-900 transition-colors group-hover:border-blue-600/30 group-hover:bg-blue-600/10 group-hover:text-blue-600 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100 dark:group-hover:border-blue-400/30 dark:group-hover:bg-blue-500/15 dark:group-hover:text-blue-400 ${
+                    isHpLayout ? 'h-11 w-11' : 'h-13 w-13'
+                  }`}
+                >
+                  <Icon className={isHpLayout ? 'h-5 w-5' : 'h-6 w-6'} aria-hidden="true" />
                 </span>
 
-                <span className="mt-4 font-display text-base font-semibold text-zinc-950 transition-colors group-hover:text-blue-600 dark:text-zinc-50 dark:group-hover:text-blue-400">
+                <span
+                  className={`font-display font-semibold text-zinc-950 transition-colors group-hover:text-blue-600 dark:text-zinc-50 dark:group-hover:text-blue-400 ${
+                    isHpLayout ? 'mt-3 text-sm' : 'mt-4 text-base'
+                  }`}
+                >
                   {item.label}
                 </span>
 
@@ -406,7 +491,7 @@ export function PosBerandaView({
                   {item.subtitle}
                 </span>
 
-                <span className="mt-3 font-mono text-[11px] font-medium text-zinc-600 tabular-nums dark:text-zinc-400">
+                <span className="mt-2.5 font-mono text-[11px] font-medium text-zinc-600 tabular-nums dark:text-zinc-400">
                   {item.meta}
                 </span>
               </button>
