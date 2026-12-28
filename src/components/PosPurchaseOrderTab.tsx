@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { trackEvent } from '../lib/analytics';
 import { getBusinessPreset } from '../lib/businessPresets';
+import type { DeviceLayoutMode } from '../lib/deviceLayout';
 import type {
   PosShopSettings,
   PurchaseOrder,
@@ -33,6 +34,7 @@ interface PosPurchaseOrderTabProps {
   stockItems: StockItem[];
   shopSettings: PosShopSettings;
   businessType?: StoreBusinessType;
+  deviceLayout?: DeviceLayoutMode;
   onOrdersChange: (updater: (prev: PurchaseOrder[]) => PurchaseOrder[]) => void;
   onReceiveOrderItems: (params: {
     orderId: string;
@@ -87,13 +89,16 @@ export function PosPurchaseOrderTab({
   stockItems,
   shopSettings,
   businessType = 'service',
+  deviceLayout = 'pc',
   onOrdersChange,
   onReceiveOrderItems,
 }: PosPurchaseOrderTabProps) {
+  const isHpLayout = deviceLayout === 'hp';
   const preset = getBusinessPreset(businessType);
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'Semua' | PurchaseOrderStatus>('Semua');
+  const [hpPane, setHpPane] = useState<'list' | 'form'>('list');
 
   // Form state (create / edit)
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -306,6 +311,7 @@ export function PosPurchaseOrderTab({
       );
       showBanner(`PO ${poNumber} berhasil diperbarui.`);
       resetForm();
+      if (isHpLayout) setHpPane('list');
       return;
     }
 
@@ -330,6 +336,7 @@ export function PosPurchaseOrderTab({
     );
     trackEvent('outbound_click', `PO ${targetStatus} ${newOrder.poNumber}`);
     resetForm();
+    if (isHpLayout) setHpPane('list');
   };
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
@@ -347,6 +354,7 @@ export function PosPurchaseOrderTab({
     setDraftItems(order.items.map((item) => ({ ...item })));
     setFormError(null);
     setReceivingPoId(null);
+    if (isHpLayout) setHpPane('form');
   };
 
   const handleOpenReceive = (order: PurchaseOrder) => {
@@ -479,13 +487,48 @@ export function PosPurchaseOrderTab({
   const activeValue = activeOrders.reduce((sum, o) => sum + o.totalCost, 0);
 
   return (
-    <div className="space-y-6">
-      <div className="no-print grid grid-cols-1 gap-8 lg:grid-cols-12">
+    <div className="space-y-4">
+      {isHpLayout && (
+        <div className="no-print grid grid-cols-2 gap-1.5 rounded-xl bg-zinc-200/80 p-1 dark:bg-zinc-900">
+          <button
+            type="button"
+            onClick={() => setHpPane('list')}
+            aria-pressed={hpPane === 'list'}
+            className={`min-h-10 rounded-lg text-xs font-semibold transition-colors ${
+              hpPane === 'list'
+                ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                : 'text-zinc-600 dark:text-zinc-400'
+            }`}
+          >
+            Daftar PO ({orders.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setHpPane('form')}
+            aria-pressed={hpPane === 'form'}
+            className={`min-h-10 rounded-lg text-xs font-semibold transition-colors ${
+              hpPane === 'form'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-zinc-700 dark:text-zinc-300'
+            }`}
+          >
+            {editingId ? 'Edit PO' : '+ Buat PO'}
+          </button>
+        </div>
+      )}
+
+      <div className={`no-print ${isHpLayout ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-1 gap-8 lg:grid-cols-12'}`}>
         {/* LEFT: Form Buat / Edit PO */}
-        <div className="lg:col-span-5">
+        <div
+          className={
+            isHpLayout ? (hpPane === 'list' ? 'hidden' : 'block') : 'lg:col-span-5'
+          }
+        >
           <form
             onSubmit={handleSubmit}
-            className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]"
+            className={`space-y-4 rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111114] ${
+              isHpLayout ? 'p-4' : 'p-6'
+            }`}
           >
             <div className="flex items-center justify-between border-b border-zinc-200 pb-4 dark:border-zinc-800">
               <div>
@@ -838,9 +881,19 @@ export function PosPurchaseOrderTab({
         </div>
 
         {/* RIGHT: Ringkasan & Daftar PO */}
-        <div className="space-y-5 lg:col-span-7">
+        <div
+          className={`space-y-4 ${
+            isHpLayout ? (hpPane === 'form' ? 'hidden' : 'block') : 'lg:col-span-7'
+          }`}
+        >
+          {isHpLayout && savedBanner && (
+            <p className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300">
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{savedBanner}</span>
+            </p>
+          )}
           {/* Quiet Summary Bar */}
-          <div className="grid grid-cols-3 gap-4 border-y border-zinc-200 py-4 text-xs dark:border-zinc-800">
+          <div className={`grid grid-cols-3 border-y border-zinc-200 text-xs dark:border-zinc-800 ${isHpLayout ? 'gap-2 py-2.5' : 'gap-4 py-4'}`}>
             <div>
               <p className="text-zinc-500 dark:text-zinc-400">PO Aktif</p>
               <p className="mt-1 font-display text-2xl font-bold text-blue-600 tabular-nums dark:text-blue-400">
@@ -884,7 +937,9 @@ export function PosPurchaseOrderTab({
             <div
               role="group"
               aria-label="Filter status PO"
-              className="flex flex-wrap items-center gap-1.5"
+              className={`flex items-center gap-1.5 ${
+                isHpLayout ? 'flex-nowrap overflow-x-auto pb-1 -mx-1 px-1' : 'flex-wrap'
+              }`}
             >
               {PO_STATUS_FILTERS.map((status) => {
                 const active = statusFilter === status;
@@ -937,7 +992,9 @@ export function PosPurchaseOrderTab({
                 return (
                   <article
                     key={order.id}
-                    className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111114]"
+                    className={`rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111114] ${
+                      isHpLayout ? 'p-3.5' : 'p-5'
+                    }`}
                   >
                     <div className="flex flex-col gap-3 border-b border-zinc-200 pb-3.5 sm:flex-row sm:items-start sm:justify-between dark:border-zinc-800">
                       <div className="min-w-0 space-y-1">

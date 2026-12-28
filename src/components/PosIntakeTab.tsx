@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { trackEvent } from '../lib/analytics';
 import { getBusinessPreset } from '../lib/businessPresets';
+import type { DeviceLayoutMode } from '../lib/deviceLayout';
 import type {
   DeviceKind as IntakeDeviceKind,
   IntakeRecord,
@@ -27,6 +28,7 @@ interface PosIntakeTabProps {
   businessType?: StoreBusinessType;
   shopName?: string;
   canDelete?: boolean;
+  deviceLayout?: DeviceLayoutMode;
   onRecordsChange: (updater: (prev: IntakeRecord[]) => IntakeRecord[]) => void;
   onSendToCashier: (record: IntakeRecord) => void;
 }
@@ -53,9 +55,11 @@ export function PosIntakeTab({
   businessType = 'service',
   shopName = 'Delta Center',
   canDelete = true,
+  deviceLayout = 'pc',
   onRecordsChange,
   onSendToCashier,
 }: PosIntakeTabProps) {
+  const isHpLayout = deviceLayout === 'hp';
   const preset = getBusinessPreset(businessType);
   const defaultKind = preset.kindOptions[0];
   const defaultTag = preset.tagOptions[0];
@@ -83,6 +87,7 @@ export function PosIntakeTab({
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showMoreOptions, setShowMoreOptions] = useState(false);
+  const [hpPane, setHpPane] = useState<'list' | 'form'>('list');
 
   const isFnb = businessType === 'fnb';
 
@@ -178,6 +183,9 @@ export function PosIntakeTab({
     setAccessories(defaultTag ? [defaultTag] : []);
     setEstimatedCost('');
     setDeposit('0');
+    if (isHpLayout) {
+      setHpPane('list');
+    }
     setTimeout(() => setSavedBanner(null), 4000);
   };
 
@@ -252,13 +260,49 @@ export function PosIntakeTab({
   const readyCount = records.filter((r) => r.status === preset.readyStatus).length;
 
   return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-      {/* LEFT: Form Penerimaan Barang Baru */}
-      <div className="no-print lg:col-span-5">
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]"
+    <div className="space-y-4">
+      {isHpLayout && (
+        <div className="no-print grid grid-cols-2 gap-1.5 rounded-xl bg-zinc-200/80 p-1 dark:bg-zinc-900">
+          <button
+            type="button"
+            onClick={() => setHpPane('list')}
+            aria-pressed={hpPane === 'list'}
+            className={`min-h-10 rounded-lg text-xs font-semibold transition-colors ${
+              hpPane === 'list'
+                ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                : 'text-zinc-600 dark:text-zinc-400'
+            }`}
+          >
+            Daftar ({records.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setHpPane('form')}
+            aria-pressed={hpPane === 'form'}
+            className={`min-h-10 rounded-lg text-xs font-semibold transition-colors ${
+              hpPane === 'form'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-zinc-700 dark:text-zinc-300'
+            }`}
+          >
+            + {businessType === 'fnb' ? 'Pesanan' : 'Baru'}
+          </button>
+        </div>
+      )}
+
+      <div className={isHpLayout ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-1 gap-8 lg:grid-cols-12'}>
+        {/* LEFT: Form Penerimaan Barang Baru */}
+        <div
+          className={`no-print ${
+            isHpLayout ? (hpPane === 'list' ? 'hidden' : 'block') : 'lg:col-span-5'
+          }`}
         >
+          <form
+            onSubmit={handleSubmit}
+            className={`space-y-4 rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111114] ${
+              isHpLayout ? 'p-4' : 'p-6'
+            }`}
+          >
           <div className="flex items-center justify-between border-b border-zinc-200 pb-4 dark:border-zinc-800">
             <div>
               <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
@@ -729,9 +773,19 @@ export function PosIntakeTab({
       </div>
 
       {/* RIGHT: Daftar Unit Masuk & Tracking Pengerjaan */}
-      <div className="space-y-5 lg:col-span-7">
+      <div
+        className={`space-y-4 ${
+          isHpLayout ? (hpPane === 'form' ? 'hidden' : 'block') : 'lg:col-span-7'
+        }`}
+      >
+        {isHpLayout && savedBanner && (
+          <p className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{savedBanner}</span>
+          </p>
+        )}
         {/* Quiet Summary Bar */}
-        <div className="grid grid-cols-3 gap-4 border-y border-zinc-200 py-4 text-xs dark:border-zinc-800">
+        <div className={`grid grid-cols-3 border-y border-zinc-200 text-xs dark:border-zinc-800 ${isHpLayout ? 'gap-2 py-2.5' : 'gap-4 py-4'}`}>
           <div>
             <p className="text-zinc-500 dark:text-zinc-400">
               {businessType === 'fnb' ? 'Total Pesanan' : 'Total Unit Masuk'}
@@ -783,7 +837,9 @@ export function PosIntakeTab({
           <div
             role="group"
             aria-label="Filter status pengerjaan"
-            className="flex flex-wrap items-center gap-1.5"
+            className={`flex items-center gap-1.5 ${
+              isHpLayout ? 'flex-nowrap overflow-x-auto pb-1 -mx-1 px-1' : 'flex-wrap'
+            }`}
           >
             {(['Semua', ...preset.statusOptions] as const).map((status) => {
               const active = statusFilter === status;
@@ -831,7 +887,7 @@ export function PosIntakeTab({
               }).format(new Date(rec.receivedAt));
 
               return (
-                <article key={rec.id} className="space-y-3 p-5">
+                <article key={rec.id} className={`space-y-2.5 ${isHpLayout ? 'p-3.5' : 'p-5'}`}>
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
@@ -981,6 +1037,7 @@ export function PosIntakeTab({
             })}
           </div>
         )}
+      </div>
       </div>
     </div>
   );

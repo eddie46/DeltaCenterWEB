@@ -478,6 +478,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
   );
   const [showLayoutPicker, setShowLayoutPicker] = useState(false);
   const [hpCashierPane, setHpCashierPane] = useState<'catalog' | 'cart'>('catalog');
+  const [showHpCustomerMeta, setShowHpCustomerMeta] = useState(false);
   const needsLayoutAfterLoginRef = useRef(false);
 
   const handleChangeDeviceLayout = (mode: DeviceLayoutMode) => {
@@ -2295,9 +2296,11 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
         >
           {sectionMeta[activeSection].title}
         </h1>
-        <p className={`mt-1 text-zinc-600 dark:text-zinc-400 ${isHpLayout ? 'text-xs' : 'text-sm'}`}>
-          {sectionMeta[activeSection].subtitle}
-        </p>
+        {!isHpLayout && (
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            {sectionMeta[activeSection].subtitle}
+          </p>
+        )}
       </div>
 
       {statusBanner}
@@ -2310,6 +2313,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           canDelete={!isEmployee}
           onRecordsChange={handleIntakeRecordsChange}
           onSendToCashier={handleSendToCashier}
+          deviceLayout={activeLayout}
         />
       ) : activeSection === 'stok' ? (
         <PosStockTab
@@ -2327,6 +2331,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
           businessType={businessType}
           onOrdersChange={handlePurchaseOrdersChange}
           onReceiveOrderItems={handleReceivePoItems}
+          deviceLayout={activeLayout}
         />
       ) : activeSection === 'pengaturan' ? (
         <PosSettingsTab
@@ -2445,7 +2450,11 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
               <div
                 role="group"
                 aria-label="Filter kategori"
-                className="flex flex-wrap items-center gap-1.5"
+                className={`flex items-center gap-1.5 ${
+                  isHpLayout
+                    ? 'flex-nowrap overflow-x-auto pb-1 -mx-1 px-1'
+                    : 'flex-wrap'
+                }`}
               >
                 {cashierCategories.map((category) => {
                   const active = selectedCategory === category;
@@ -2520,19 +2529,31 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                           service.stockItemId
                         )
                       }
-                      className="group flex min-h-22 flex-col justify-between rounded-xl border border-zinc-200 bg-white p-4 text-left transition-colors hover:border-blue-600 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-zinc-800 dark:bg-[#111114] dark:hover:border-blue-400"
+                      className={
+                        isHpLayout
+                          ? 'group flex min-h-13 w-full items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-left transition-colors hover:border-blue-600 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-zinc-800 dark:bg-[#111114] dark:hover:border-blue-400'
+                          : 'group flex min-h-22 flex-col justify-between rounded-xl border border-zinc-200 bg-white p-4 text-left transition-colors hover:border-blue-600 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-zinc-800 dark:bg-[#111114] dark:hover:border-blue-400'
+                      }
                     >
-                      <div>
-                        <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                      <div className="min-w-0">
+                        <p className="truncate text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
                           {service.category}
                           {typeof service.stockQty === 'number' &&
                             ` · Sisa ${service.stockQty}`}
                         </p>
-                        <p className="mt-1 text-sm font-semibold text-zinc-900 transition-colors group-hover:text-blue-600 dark:text-zinc-100 dark:group-hover:text-blue-400">
+                        <p
+                          className={`truncate font-semibold text-zinc-900 transition-colors group-hover:text-blue-600 dark:text-zinc-100 dark:group-hover:text-blue-400 ${
+                            isHpLayout ? 'text-xs' : 'mt-1 text-sm'
+                          }`}
+                        >
                           {service.name}
                         </p>
                       </div>
-                      <p className="mt-2.5 font-mono text-sm font-semibold text-zinc-900 tabular-nums dark:text-zinc-100">
+                      <p
+                        className={`shrink-0 font-mono font-semibold text-zinc-900 tabular-nums dark:text-zinc-100 ${
+                          isHpLayout ? 'text-xs' : 'mt-2.5 text-sm'
+                        }`}
+                      >
                         {formatRupiah(service.price)}
                       </p>
                     </button>
@@ -2541,9 +2562,9 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
               </div>
             )}
 
-            {/* Custom Item Form (collapsible in simple mode for F&B/Retail) */}
-            <div className="border-t border-zinc-200 pt-5 dark:border-zinc-800">
-              {isSimpleMode ? (
+            {/* Custom Item Form (collapsible in simple mode or HP layout) */}
+            <div className={`border-t border-zinc-200 dark:border-zinc-800 ${isHpLayout ? 'pt-3.5' : 'pt-5'}`}>
+              {isSimpleMode || isHpLayout ? (
                 <button
                   type="button"
                   onClick={() => setShowCustomItem((prev) => !prev)}
@@ -2556,8 +2577,8 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                   )}
                   <span>
                     {showCustomItem
-                      ? `Tutup form ${preset.cashierItemLabel.toLowerCase()} manual`
-                      : `Tambah ${preset.cashierItemLabel.toLowerCase()} manual`}
+                      ? `Tutup item manual`
+                      : `Tambah ${isSimpleMode ? preset.cashierItemLabel.toLowerCase() : 'jasa / sparepart'} manual`}
                   </span>
                 </button>
               ) : (
@@ -2566,7 +2587,7 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                 </p>
               )}
 
-              {(!isSimpleMode || showCustomItem) && (
+              {(!(isSimpleMode || isHpLayout) || showCustomItem) && (
                 <form
                   onSubmit={handleAddCustomItem}
                   className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-12"
@@ -2616,6 +2637,21 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                 </form>
               )}
             </div>
+
+            {isHpLayout && cart.length > 0 && (
+              <div className="no-print sticky bottom-3 z-20 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setHpCashierPane('cart')}
+                  className="flex min-h-11 w-full items-center justify-between rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg transition-colors hover:bg-blue-700"
+                >
+                  <span>
+                    {cart.reduce((sum, i) => sum + i.qty, 0)} item · Lihat Keranjang
+                  </span>
+                  <span className="font-mono tabular-nums">{formatRupiah(total)}</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* RIGHT COLUMN: Customer / Device Info + Active Cart & Checkout */}
@@ -2754,7 +2790,27 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                   )}
                 </div>
               ) : (
-                <div className="mt-4 space-y-3 border-b border-zinc-200 pb-5 dark:border-zinc-800">
+                <div className={`border-b border-zinc-200 dark:border-zinc-800 ${isHpLayout ? 'mt-3 pb-3' : 'mt-4 space-y-3 pb-5'}`}>
+                  {isHpLayout && (
+                    <button
+                      type="button"
+                      onClick={() => setShowHpCustomerMeta((prev) => !prev)}
+                      className="no-print flex w-full items-center justify-between rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-2 text-left text-xs font-medium text-zinc-700 dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-300"
+                    >
+                      <span className="truncate">
+                        {customerName.trim()
+                          ? `${customerName.trim()} · ${deviceKind}`
+                          : `Info Pelanggan & ${preset.kindLabel}`}
+                      </span>
+                      {showHpCustomerMeta ? (
+                        <ChevronUp className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                      )}
+                    </button>
+                  )}
+                  {(!isHpLayout || showHpCustomerMeta) && (
+                    <div className={`space-y-3 ${isHpLayout ? 'mt-2.5' : ''}`}>
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <div>
                       <label
@@ -2855,6 +2911,8 @@ export function PosTechnicianView({ onBackHome }: PosTechnicianViewProps) {
                       className="mt-1 block w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] px-3 py-1.5 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-800 dark:bg-[#09090B] dark:text-zinc-100"
                     />
                   </div>
+                    </div>
+                  )}
                 </div>
               )}
 

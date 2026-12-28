@@ -2,15 +2,20 @@ import { useEffect, useState, type FormEvent } from 'react';
 import {
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Download,
+  FileSpreadsheet,
   Infinity as InfinityIcon,
   LogOut,
   Monitor,
+  Printer,
   Save,
   ShieldCheck,
   Smartphone,
   Store,
   Tablet,
+  Users,
 } from 'lucide-react';
 import { formatPlanLabel } from '../lib/firebaseDb';
 import { getBusinessPreset } from '../lib/businessPresets';
@@ -107,6 +112,9 @@ export function PosSettingsTab({
 }: PosSettingsTabProps) {
   const [draft, setDraft] = useState<PosShopSettings>(shopSettings);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [openHpPanel, setOpenHpPanel] = useState<
+    null | 'sheets' | 'team' | 'printer' | 'shop' | 'backup'
+  >(null);
 
   useEffect(() => {
     setDraft(shopSettings);
@@ -114,6 +122,7 @@ export function PosSettingsTab({
 
   const isSuperAdmin = user.role === 'super_admin';
   const isStoreAdmin = user.role === 'admin_toko';
+  const isHpLayout = deviceLayout === 'hp' && !isSuperAdmin;
   const preset = getBusinessPreset(businessType);
 
   const expiryText =
@@ -142,6 +151,477 @@ export function PosSettingsTab({
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 3500);
   };
+
+  if (isHpLayout) {
+    const isAppsScriptReady = Boolean(appsScriptConfig?.url && appsScriptConfig?.secret);
+    const sheetsSummary = isAppsScriptReady
+      ? 'Apps Script aktif'
+      : linkedSheet
+        ? hasAccessToken
+          ? 'Terhubung'
+          : 'Perlu sambung ulang'
+        : 'Belum terhubung';
+    const printerSummary = printerSettings
+      ? `${printerSettings.paperWidth} · ${
+          printerSettings.mode === 'bluetooth'
+            ? 'Bluetooth'
+            : printerSettings.mode === 'usb'
+              ? 'USB'
+              : 'Browser'
+        }`
+      : 'Atur printer';
+    const togglePanel = (key: 'sheets' | 'team' | 'printer' | 'shop' | 'backup') =>
+      setOpenHpPanel((cur) => (cur === key ? null : key));
+
+    return (
+      <div className="space-y-3">
+        {/* Compact Account Card */}
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800 dark:bg-[#111114]">
+          <div className="flex min-w-0 items-center gap-2.5">
+            {user.photoURL ? (
+              <img
+                src={user.photoURL}
+                alt={user.displayName || 'Akun'}
+                referrerPolicy="no-referrer"
+                className="h-9 w-9 shrink-0 rounded-full border border-zinc-200 object-cover dark:border-zinc-700"
+              />
+            ) : (
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-xs font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
+                {(user.displayName || user.email || 'U').charAt(0).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold text-zinc-950 dark:text-zinc-50">
+                {user.displayName || (isStoreAdmin ? 'Pemilik Toko' : 'Karyawan')}
+              </p>
+              <p className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                {isStoreAdmin ? 'Admin' : 'Karyawan'}
+                {storePlanType ? ` · ${formatPlanLabel(storePlanType)}` : ''}
+                {expiryText ? ` (${expiryText})` : ''}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onLogout}
+            disabled={isSheetBusy}
+            className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-[11px] font-semibold text-zinc-700 transition-colors hover:border-red-300 hover:text-red-600 disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-300"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Keluar</span>
+          </button>
+        </div>
+
+        {/* Compact Device Layout Switcher */}
+        {onChangeDeviceLayout && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-zinc-200 bg-white px-3.5 py-2.5 dark:border-zinc-800 dark:bg-[#111114]">
+            <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+              Tampilan
+            </span>
+            <div
+              role="group"
+              aria-label="Pilih tampilan perangkat"
+              className="inline-flex items-center gap-0.5 rounded-lg bg-zinc-100 p-0.5 dark:bg-zinc-900"
+            >
+              {DEVICE_LAYOUT_OPTIONS.map((opt) => {
+                const Icon =
+                  opt.id === 'hp' ? Smartphone : opt.id === 'tab' ? Tablet : Monitor;
+                const active = deviceLayout === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onChangeDeviceLayout(opt.id)}
+                    className={`inline-flex min-h-8 items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      active
+                        ? 'bg-blue-600 text-white'
+                        : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{opt.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Minimal Accordion Menu Rows */}
+        <div className="divide-y divide-zinc-200 overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-[#111114]">
+          {/* Google Sheets (Admin Only) */}
+          {isStoreAdmin && (
+            <div>
+              <button
+                type="button"
+                onClick={() => togglePanel('sheets')}
+                aria-expanded={openHpPanel === 'sheets'}
+                className="flex min-h-13 w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900/60"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <FileSpreadsheet className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-zinc-950 dark:text-zinc-50">
+                      Google Sheets
+                    </p>
+                    <p className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                      {sheetsSummary}
+                    </p>
+                  </div>
+                </div>
+                {openHpPanel === 'sheets' ? (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                )}
+              </button>
+              {openHpPanel === 'sheets' && (
+                <div className="border-t border-zinc-200 bg-[#FAFAFA] p-2.5 dark:border-zinc-800 dark:bg-[#09090B]">
+                  <PosSheetsBar
+                    user={user}
+                    hasAccessToken={hasAccessToken}
+                    linkedSheet={linkedSheet}
+                    hasUnsyncedChanges={hasUnsyncedChanges}
+                    intakeCount={intakeCount}
+                    stockCount={stockCount}
+                    poCount={poCount}
+                    txCount={txCount}
+                    isBusy={isSheetBusy}
+                    syncNotice={syncNotice}
+                    syncError={syncError}
+                    onReconnectSheets={onReconnectSheets}
+                    onCreateSpreadsheet={onCreateSpreadsheet}
+                    onConnectExistingSpreadsheet={onConnectExistingSpreadsheet}
+                    onPullFromSheets={onPullFromSheets}
+                    onPushToSheets={onPushToSheets}
+                    onUnlinkSheet={onUnlinkSheet}
+                    onLogout={onLogout}
+                    appsScriptConfig={appsScriptConfig}
+                    onConnectAppsScript={onConnectAppsScript}
+                    onDisconnectAppsScript={onDisconnectAppsScript}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Karyawan Toko (Admin Only) */}
+          {isStoreAdmin && user.storeId && storeOwnerUid && (
+            <div>
+              <button
+                type="button"
+                onClick={() => togglePanel('team')}
+                aria-expanded={openHpPanel === 'team'}
+                className="flex min-h-13 w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900/60"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Users className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-zinc-950 dark:text-zinc-50">
+                      Karyawan
+                    </p>
+                    <p className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Kelola akses kasir &amp; staf
+                    </p>
+                  </div>
+                </div>
+                {openHpPanel === 'team' ? (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                )}
+              </button>
+              {openHpPanel === 'team' && (
+                <div className="border-t border-zinc-200 bg-[#FAFAFA] p-2.5 dark:border-zinc-800 dark:bg-[#09090B]">
+                  <PosStoreTeamCard
+                    storeId={user.storeId}
+                    storeName={user.branch || shopSettings.shopName}
+                    ownerUid={storeOwnerUid}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Printer Thermal */}
+          {printerSettings && onChangePrinterSettings && onTestPrint && (
+            <div>
+              <button
+                type="button"
+                onClick={() => togglePanel('printer')}
+                aria-expanded={openHpPanel === 'printer'}
+                className="flex min-h-13 w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900/60"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Printer className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-zinc-950 dark:text-zinc-50">
+                      Printer Struk
+                    </p>
+                    <p className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                      {printerSummary}
+                    </p>
+                  </div>
+                </div>
+                {openHpPanel === 'printer' ? (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                )}
+              </button>
+              {openHpPanel === 'printer' && (
+                <div className="border-t border-zinc-200 bg-[#FAFAFA] p-3.5 dark:border-zinc-800 dark:bg-[#09090B]">
+                  <PosPrinterSettingsCard
+                    settings={printerSettings}
+                    onChange={onChangePrinterSettings}
+                    onTestPrint={onTestPrint}
+                    compact
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Profil Toko & Nota */}
+          <div>
+            <button
+              type="button"
+              onClick={() => togglePanel('shop')}
+              aria-expanded={openHpPanel === 'shop'}
+              className="flex min-h-13 w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900/60"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <Store className="h-4 w-4 shrink-0 text-zinc-600 dark:text-zinc-400" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-zinc-950 dark:text-zinc-50">
+                    Profil Toko &amp; Nota
+                  </p>
+                  <p className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {shopSettings.shopName} · {preset.label}
+                  </p>
+                </div>
+              </div>
+              {openHpPanel === 'shop' ? (
+                <ChevronDown className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+              ) : (
+                <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+              )}
+            </button>
+            {openHpPanel === 'shop' && (
+              <form
+                onSubmit={handleSubmit}
+                className="space-y-3 border-t border-zinc-200 bg-[#FAFAFA] p-3.5 dark:border-zinc-800 dark:bg-[#09090B]"
+              >
+                <div>
+                  <label
+                    htmlFor="hp-set-shop-name"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    Nama Toko
+                  </label>
+                  <input
+                    id="hp-set-shop-name"
+                    type="text"
+                    value={draft.shopName}
+                    onChange={(e) => setDraft({ ...draft, shopName: e.target.value })}
+                    disabled={!isStoreAdmin}
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="hp-set-shop-phone"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    WhatsApp / Telepon
+                  </label>
+                  <input
+                    id="hp-set-shop-phone"
+                    type="tel"
+                    value={draft.phone}
+                    onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
+                    disabled={!isStoreAdmin}
+                    placeholder="08xxxxxxxxxx"
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="hp-set-shop-tagline"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    Tagline
+                  </label>
+                  <input
+                    id="hp-set-shop-tagline"
+                    type="text"
+                    value={draft.tagline}
+                    onChange={(e) => setDraft({ ...draft, tagline: e.target.value })}
+                    disabled={!isStoreAdmin}
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
+                  />
+                </div>
+                {preset.showWarrantyField && (
+                  <div>
+                    <label
+                      htmlFor="hp-set-warranty"
+                      className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                    >
+                      Garansi Default
+                    </label>
+                    <select
+                      id="hp-set-warranty"
+                      value={draft.defaultWarranty}
+                      disabled={!isStoreAdmin}
+                      onChange={(e) =>
+                        setDraft({ ...draft, defaultWarranty: e.target.value })
+                      }
+                      className="mt-1 block w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
+                    >
+                      {WARRANTY_OPTIONS.map((w) => (
+                        <option key={w} value={w}>
+                          {w}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div>
+                  <label
+                    htmlFor="hp-set-address"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    Alamat
+                  </label>
+                  <input
+                    id="hp-set-address"
+                    type="text"
+                    value={draft.address}
+                    disabled={!isStoreAdmin}
+                    onChange={(e) => setDraft({ ...draft, address: e.target.value })}
+                    placeholder="Opsional"
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="hp-set-footer"
+                    className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                  >
+                    Catatan Kaki Nota
+                  </label>
+                  <textarea
+                    id="hp-set-footer"
+                    rows={2}
+                    value={draft.receiptFooter}
+                    disabled={!isStoreAdmin}
+                    onChange={(e) =>
+                      setDraft({ ...draft, receiptFooter: e.target.value })
+                    }
+                    className="mt-1 block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-100"
+                  />
+                </div>
+                {savedNotice && (
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Tersimpan.</span>
+                  </p>
+                )}
+                {isStoreAdmin && (
+                  <button
+                    type="submit"
+                    className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                  >
+                    <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Simpan</span>
+                  </button>
+                )}
+              </form>
+            )}
+          </div>
+
+          {/* Cadangan Data (Admin Only) */}
+          {isStoreAdmin && (
+            <div>
+              <button
+                type="button"
+                onClick={() => togglePanel('backup')}
+                aria-expanded={openHpPanel === 'backup'}
+                className="flex min-h-13 w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900/60"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Download className="h-4 w-4 shrink-0 text-zinc-600 dark:text-zinc-400" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-zinc-950 dark:text-zinc-50">
+                      Cadangan Data
+                    </p>
+                    <p className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                      {txCount} nota · {stockCount} {preset.stockItemUnitLabel}
+                    </p>
+                  </div>
+                </div>
+                {openHpPanel === 'backup' ? (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                )}
+              </button>
+              {openHpPanel === 'backup' && (
+                <div className="space-y-3 border-t border-zinc-200 bg-[#FAFAFA] p-3.5 dark:border-zinc-800 dark:bg-[#09090B]">
+                  <dl className="grid grid-cols-2 gap-2 text-xs">
+                    {preset.showIntakeTab && (
+                      <div className="rounded-lg border border-zinc-200 bg-white px-2.5 py-2 dark:border-zinc-800 dark:bg-[#111114]">
+                        <dt className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                          {preset.intakeTabLabel}
+                        </dt>
+                        <dd className="font-mono font-semibold text-zinc-950 tabular-nums dark:text-zinc-50">
+                          {intakeCount}
+                        </dd>
+                      </div>
+                    )}
+                    <div className="rounded-lg border border-zinc-200 bg-white px-2.5 py-2 dark:border-zinc-800 dark:bg-[#111114]">
+                      <dt className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                        {preset.stockTabLabel}
+                      </dt>
+                      <dd className="font-mono font-semibold text-zinc-950 tabular-nums dark:text-zinc-50">
+                        {stockCount}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg border border-zinc-200 bg-white px-2.5 py-2 dark:border-zinc-800 dark:bg-[#111114]">
+                      <dt className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                        PO
+                      </dt>
+                      <dd className="font-mono font-semibold text-zinc-950 tabular-nums dark:text-zinc-50">
+                        {poCount}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg border border-zinc-200 bg-white px-2.5 py-2 dark:border-zinc-800 dark:bg-[#111114]">
+                      <dt className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                        Nota Kasir
+                      </dt>
+                      <dd className="font-mono font-semibold text-zinc-950 tabular-nums dark:text-zinc-50">
+                        {txCount}
+                      </dd>
+                    </div>
+                  </dl>
+                  <button
+                    type="button"
+                    onClick={onExportBackupJson}
+                    className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-800 hover:border-blue-600 hover:text-blue-600 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-200"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Unduh JSON</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8">

@@ -26,6 +26,7 @@ interface PosPrinterSettingsCardProps {
   settings: ThermalPrinterSettings;
   onChange: (next: ThermalPrinterSettings) => void;
   onTestPrint: () => Promise<void>;
+  compact?: boolean;
 }
 
 const PAPER_OPTIONS: { value: ThermalPaperWidth; label: string; hint: string }[] = [
@@ -43,6 +44,7 @@ export function PosPrinterSettingsCard({
   settings,
   onChange,
   onTestPrint,
+  compact = false,
 }: PosPrinterSettingsCardProps) {
   const [conn, setConn] = useState<PrinterConnectionInfo>(() =>
     getPrinterConnectionInfo()
@@ -111,18 +113,26 @@ export function PosPrinterSettingsCard({
   };
 
   return (
-    <section className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800">
-        <div>
-          <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-            Printer Struk Thermal
-          </h2>
-          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-            Pengaturan disimpan di perangkat ini (tiap HP/tablet/laptop kasir bisa memakai printer sendiri).
-          </p>
+    <section
+      className={
+        compact
+          ? 'space-y-3'
+          : 'space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#111114]'
+      }
+    >
+      {!compact && (
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+              Printer Struk Thermal
+            </h2>
+            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+              Pengaturan disimpan di perangkat ini (tiap HP/tablet/laptop kasir bisa memakai printer sendiri).
+            </p>
+          </div>
+          <Printer className="h-5 w-5 text-zinc-400" aria-hidden="true" />
         </div>
-        <Printer className="h-5 w-5 text-zinc-400" aria-hidden="true" />
-      </div>
+      )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {/* Paper width */}
